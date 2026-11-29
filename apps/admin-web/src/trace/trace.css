@@ -1,0 +1,38 @@
+.trace-page { min-width: 0; }
+.trace-controls, .trace-panel-head, .trace-panel-head h2, .trace-navigation, .trace-legend, .trace-legend span, .trace-detail-summary { display: flex; align-items: center; }
+.trace-controls, .trace-panel-head h2, .trace-navigation, .trace-detail-summary { gap: 8px; }
+.trace-controls { flex-wrap: wrap; }
+.trace-panel { overflow: hidden; min-width: 0; }
+.trace-panel + .trace-panel { margin-top: 14px; }
+.trace-panel-head { justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.trace-panel-head h2 { font-size: 15px; font-weight: 600; margin: 0; }
+.trace-panel-head h2 svg { color: var(--muted); }
+.trace-viz { overflow-x: auto; }
+.trace-viz:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.trace-svg { display: block; width: 100%; min-width: 680px; }
+.trace-strip { fill: var(--panel); }
+.trace-strip-alt { fill: var(--subtle); }
+.trace-gridline { stroke: var(--border); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.trace-tick { fill: var(--muted); font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; }
+.trace-lane-name { fill: var(--text); font-family: inherit; font-size: 12px; font-weight: 600; }
+.trace-mark { cursor: pointer; }
+.trace-legend { flex-wrap: wrap; gap: 18px; padding: 10px 16px; border-top: 1px solid var(--border); font-size: 11px; color: var(--muted); }
+.trace-legend span { gap: 5px; }
+.trace-point, .trace-duration { display: inline-block; border-radius: 8px; background: var(--muted); }
+.trace-point { width: 6px; height: 6px; }
+.trace-duration { width: 16px; height: 5px; }
+.trace-point.trace-error { background: var(--danger); }
+.trace-error-text, .trace-issue { color: var(--danger); }
+.trace-navigation { color: var(--muted); font-size: 12px; }
+.trace-empty { padding: 20px; font-size: 13px; margin: 0; }
+.trace-detail { padding: 18px 20px; font-size: 13px; }
+.trace-detail-summary { flex-wrap: wrap; }
+.trace-detail-summary strong { overflow-wrap: anywhere; }
+.trace-detail dl { margin: 16px 0; display: flex; flex-wrap: wrap; gap: 12px 30px; }
+.trace-detail dl div { min-width: 0; }
+.trace-detail dt { color: var(--muted); font-size: 11px; margin-bottom: 3px; }
+.trace-detail dd { margin: 0; font-size: 12px; overflow-wrap: anywhere; }
+.trace-detail pre { margin: 0; background: var(--subtle); padding: 12px; border: 1px solid var(--border); border-radius: 6px; font: 12px/1.6 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 320px; overflow: auto; }
+@media (max-width: 700px) { .trace-controls { margin-top: 8px; } }
+
+.trace-controls .ui-trigger { width: auto; max-width: min(65vw, 250px); }

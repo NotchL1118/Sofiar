@@ -19,7 +19,7 @@ import {
 import { estimateContextTokens, findCut } from "./compaction.ts"
 import { EventBus, HookBus } from "./hooks.ts"
 import { bucketKey, type Pick, SignalQueue } from "./queue.ts"
-import { convertToLlm, couldBecomeSilence, isSilence, KERNEL_SECTION, notices } from "./render.ts"
+import { convertToLlm, couldBecomeSilence, isSilence, notices, renderKernelSection } from "./render.ts"
 import { withRetry } from "./stream.ts"
 import { type LoadedContext, messageToEntry, Timeline } from "./timeline.ts"
 import {
@@ -151,7 +151,7 @@ export class Kernel {
     }
     mkdirSync(options.home, { recursive: true })
     this.timeline = new Timeline(options.dbPath ?? join(options.home, "timeline.db"))
-    this.sections.push({ ext: KERNEL, order: -1, seq: this.regSeq++, name: KERNEL, provider: () => KERNEL_SECTION })
+    this.sections.push({ ext: KERNEL, order: -1, seq: this.regSeq++, name: KERNEL, provider: renderKernelSection })
 
     this.agent = new Agent({
       streamFn: withRetry(
@@ -392,7 +392,7 @@ export class Kernel {
     let thrown: Error | undefined
     let prompted = false
     try {
-      const main = this.options.models.resolve("main")
+      const main = this.options.models.resolve()
       this.agent.state.model = main.model
       this.agent.state.thinkingLevel = main.thinking ?? "off"
 
@@ -583,7 +583,6 @@ export class Kernel {
     this.emit({
       type: "llm_request",
       model: message.model,
-      role: "main",
       tokens: message.usage.totalTokens,
       cost: message.usage.cost.total,
       stopReason: message.stopReason,
@@ -718,7 +717,7 @@ export class Kernel {
   // ═══════════════════════════ Compaction（§7.3） ═══════════════════════════
 
   private compactionBudget() {
-    const model = this.run ? this.agent.state.model : this.options.models.resolve("main").model
+    const model = this.options.models.resolve().model
     const config = this.cfg.compaction
     const override = config.modelOverrides?.[`${model.provider}/${model.id}`]
     return {
@@ -921,16 +920,17 @@ export class Kernel {
       },
 
       signal: (input) => this.signal(input),
-      complete: async (role, context, opts) => {
-        const resolved = this.options.models.resolve(role)
+      complete: async (context, opts) => {
+        const { model: modelRef, ...streamOpts } = opts ?? {}
+        const resolved = this.options.models.resolve(modelRef)
         const message = await this.options.models.complete(resolved.model, context, {
-          ...(resolved.thinking ? { reasoning: resolved.thinking } : {}),
-          ...opts,
+          ...streamOpts,
+          reasoning: streamOpts.reasoning ?? resolved.thinking,
         })
         this.emit({
           type: "llm_request",
           model: message.model,
-          role,
+          ext: name,
           tokens: message.usage.totalTokens,
           cost: message.usage.cost.total,
           stopReason: message.stopReason,

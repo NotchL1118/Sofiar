@@ -1,0 +1,46 @@
+import { mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { Timeline } from "@sofia/core"
+import { expect, it, onTestFinished } from "vitest"
+import { readHistory, ROOM } from "../src/history.ts"
+
+it.each([false, true])("同一条记录的气泡整组翻页，保留原顺序、ID 和时间（文件数据库 %s）", (onDisk) => {
+  const home = mkdtempSync(join(tmpdir(), "sofia-desktop-history-"))
+  const timeline = new Timeline(onDisk ? join(home, "timeline.db") : ":memory:")
+  onTestFinished(() => {
+    timeline.close()
+    rmSync(home, { recursive: true, force: true })
+  })
+  const assistant = (text: string) => timeline.append({
+    type: "assistant", room: ROOM.id, data: { content: [{ type: "text", text }] },
+  })
+  // 四个空格开头的代码行不会开启 Markdown 围栏。
+  const older = assistant("    ```\n\n早安")
+  const code = "~~~\n\n~~~"
+  const reply = assistant("第一条\n  \n" + code + "\n\n  第三条  ")
+  const proactive = timeline.append({
+    type: "toolResult", room: "elsewhere",
+    data: { toolName: "desktop_send", details: { messages: [{ text: "留言一", at: 100 }, { text: "留言二", at: 105 }] } },
+  })
+  timeline.append({ type: "toolResult", data: { toolName: "desktop_send", details: { text: "旧格式" } } })
+
+  const notes = [
+    { seq: proactive.seq, id: proactive.id + "#0", at: 100, role: "her", text: "留言一" },
+    { seq: proactive.seq, id: proactive.id + "#1", at: 105, role: "her", text: "留言二" },
+  ]
+  const replies = ["第一条", code, "第三条"].map((text, index) => ({
+    seq: reply.seq, id: reply.id + "#" + index, at: reply.at, role: "her", text,
+  }))
+  const source = { home, timeline }
+  expect(readHistory(source, 1)).toEqual({ items: notes, hasMore: true })
+  expect(readHistory(source, 3)).toEqual({ items: [...replies, ...notes], hasMore: true })
+  expect(readHistory(source, 1, proactive.seq)).toEqual({ items: replies, hasMore: true })
+  expect(readHistory(source, 1, reply.seq)).toEqual({
+    items: [
+      { seq: older.seq, id: older.id + "#0", at: older.at, role: "her", text: "```" },
+      { seq: older.seq, id: older.id + "#1", at: older.at, role: "her", text: "早安" },
+    ], hasMore: false,
+  })
+  expect(readHistory(source, 1, older.seq)).toEqual({ items: [], hasMore: false })
+})

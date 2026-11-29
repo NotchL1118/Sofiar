@@ -8,13 +8,17 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { createRequire } from "node:module"
 import { dirname, extname, join, normalize, resolve, sep } from "node:path"
 import { DatabaseSync } from "node:sqlite"
-import { defineExtension, type SofiaConfig } from "@sofia/core"
+import { defineExtension, type RunInfo, type SofiaConfig } from "@sofia/core"
 import { type WebSocket, WebSocketServer } from "ws"
+import { getCatalog } from "./catalog.ts"
+import { listSecrets, readPersona, updateSecrets, writePersona } from "./home-files.ts"
+import { HttpError, readBody } from "./http.ts"
+import { queryTimeline, timelineMeta } from "./timeline.ts"
 
 export interface AdminConfig {
   /** 默认 47820 */
   port?: number
-  /** 静态文件目录，默认 @sofia/admin-web 包所在目录 */
+  /** 静态文件目录，默认优先使用 @sofia/admin-web 的 dist */
   staticDir?: string
 }
 
@@ -26,20 +30,17 @@ const MIME: Record<string, string> = {
   ".svg": "image/svg+xml",
   ".png": "image/png",
   ".ico": "image/x-icon",
+  ".woff2": "font/woff2",
+  ".woff": "font/woff",
+  ".ttf": "font/ttf",
+  ".webp": "image/webp",
+  ".map": "application/json; charset=utf-8",
 }
 const STREAM_SKIPPED = new Set(["message_update", "tool_execution_update"])
 
 /** 图片的 base64 不发给页面。 */
 const withoutImages = (_key: string, value: any) =>
   value && value.type === "image" && typeof value.data === "string" ? { type: "image", mimeType: value.mimeType, data: "", omitted: value.data.length } : value
-
-class HttpError extends Error {
-  status: number
-  constructor(status: number, message: string) {
-    super(message)
-    this.status = status
-  }
-}
 
 export default defineExtension<AdminConfig>({
   name: "admin",
@@ -53,9 +54,11 @@ export default defineExtension<AdminConfig>({
   setup(sofia) {
     const config = sofia.config ?? {}
     const port = config.port ?? 47820
-    const staticDir = resolve(config.staticDir ?? dirname(createRequire(import.meta.url).resolve("@sofia/admin-web/package.json")))
+    const staticRoot = resolve(config.staticDir ?? dirname(createRequire(import.meta.url).resolve("@sofia/admin-web/package.json")))
+    const bundledDist = config.staticDir === undefined ? join(staticRoot, "dist") : undefined
     const hosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`])
     const sockets = new Set<WebSocket>()
+    let lastStartedRun: RunInfo | undefined
 
     /** 只接受发往本机地址、且（若带 Origin）来自管理页自身的请求：挡住别的网页的跨站请求与 DNS 重绑定。 */
     const trusted = (req: IncomingMessage) => {
@@ -91,21 +94,6 @@ export default defineExtension<AdminConfig>({
       }
     }
 
-    async function readBody(req: IncomingMessage): Promise<unknown> {
-      const chunks: Buffer[] = []
-      let size = 0
-      for await (const chunk of req) {
-        size += (chunk as Buffer).length
-        if (size > 2_000_000) throw new HttpError(413, "body too large")
-        chunks.push(chunk as Buffer)
-      }
-      try {
-        return JSON.parse(Buffer.concat(chunks).toString("utf8"))
-      } catch {
-        throw new HttpError(400, "invalid JSON body")
-      }
-    }
-
     async function api(req: IncomingMessage, url: URL): Promise<unknown> {
       const route = `${req.method} ${url.pathname}`
       const q = url.searchParams
@@ -114,6 +102,18 @@ export default defineExtension<AdminConfig>({
           return { run: sofia.currentRun() ?? null, extensions: sofia.host.extensions().map((e) => ({ name: e.name, status: e.status })) }
         case "GET /api/extensions":
           return sofia.host.extensions()
+        case "GET /api/catalog":
+          return getCatalog()
+        case "GET /api/secrets":
+          return await listSecrets(sofia.home, sofia.host.readConfig())
+        case "PUT /api/secrets":
+          return updateSecrets(sofia.home, await readBody(req))
+        case "GET /api/persona":
+          return readPersona(sofia.home, sofia.host.readConfig())
+        case "PUT /api/persona": {
+          const body = await readBody(req)
+          return writePersona(sofia.home, sofia.host.readConfig(), body)
+        }
         case "GET /api/config":
           return sofia.host.readConfig()
         case "PUT /api/config": {
@@ -138,15 +138,17 @@ export default defineExtension<AdminConfig>({
           const types = list(q.get("types"))
           const since = num(q.get("since"))
           const until = num(q.get("until"))
-          return sofia.timeline.query({
-            limit: Math.min(Math.max(num(q.get("limit")) ?? 100, 1), 1000),
+          const limit = Math.min(Math.max(num(q.get("limit")) ?? 100, 1), 1000)
+          return queryTimeline(sofia, {
             ...(q.get("room") ? { room: q.get("room")! } : {}),
             ...(q.get("runId") ? { runId: q.get("runId")! } : {}),
             ...(types ? { types } : {}),
             ...(since !== undefined ? { since } : {}),
             ...(until !== undefined ? { until } : {}),
-          })
+          }, limit, num(q.get("beforeSeq")))
         }
+        case "GET /api/timeline/meta":
+          return timelineMeta(sofia, lastStartedRun)
         case "GET /api/trace":
           return queryTrace(q)
         default:
@@ -155,8 +157,13 @@ export default defineExtension<AdminConfig>({
     }
 
     function serveStatic(res: ServerResponse, pathname: string): void {
-      const rel = normalize(decodeURIComponent(pathname === "/" ? "/index.html" : pathname))
-      const file = join(staticDir, rel)
+      const decoded = decodeURIComponent(pathname)
+      const rel = normalize(decoded === "/" ? "/index.html" : decoded)
+      const staticDir = bundledDist && existsSync(join(bundledDist, "index.html")) ? bundledDist : staticRoot
+      let file = join(staticDir, rel)
+      if (extname(decoded) === "" && !decoded.startsWith("/api/") && !decoded.includes("..") && (!existsSync(file) || !statSync(file).isFile())) {
+        file = join(staticDir, "index.html")
+      }
       if (!file.startsWith(staticDir + sep) || !existsSync(file) || !statSync(file).isFile() || !(extname(file) in MIME) || rel.endsWith("package.json")) {
         res.writeHead(404, { "content-type": "text/plain" }).end("not found")
         return
@@ -168,7 +175,11 @@ export default defineExtension<AdminConfig>({
     const server = createServer(async (req, res) => {
       try {
         if (!trusted(req)) return void res.writeHead(403, { "content-type": "text/plain" }).end("forbidden")
-        const url = URL.parse(req.url ?? "/", `http://${req.headers.host}`)
+        const target = req.url ?? "/"
+        // URL.parse 会消去 .. 段，须在规范化前检查原始路径。
+        const rawPath = target.split(/[?#]/, 1)[0]!
+        if (decodeURIComponent(rawPath).split(/[/\\]/).includes("..")) throw new HttpError(404, "not found")
+        const url = URL.parse(target, `http://${req.headers.host}`)
         if (!url) throw new HttpError(400, "invalid URL")
         if (!url.pathname.startsWith("/api/")) {
           if (req.method !== "GET" && req.method !== "HEAD") return void res.writeHead(405).end()
@@ -192,6 +203,7 @@ export default defineExtension<AdminConfig>({
       })
     })
     const unsubscribe = sofia.events.subscribe((e) => {
+      if (e.type === "run_start") lastStartedRun = e.run
       if (sockets.size === 0 || STREAM_SKIPPED.has(e.type)) return
       let data: string
       try {

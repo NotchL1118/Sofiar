@@ -32,6 +32,8 @@ export default defineExtension<{ greeting?: string }>({
 | 旁观她的行为 | `ext-trace`、`ext-admin` | `events.subscribe` |
 | 检索式记忆 | 尚无；用 `on("run_start")` 返回 `{ recall }` | `timeline.query` |
 
+`sofia.complete(context)` 使用主对话模型。扩展可在 `configSchema.properties` 中用 `model: modelRefSchema("模型用途")` 声明可选的 `ModelRef` 字段，再用 `sofia.complete(context, { model: sofia.config.model })` 发起请求。工具可通过 schema 上的 `xSofia: "model-ref"` 识别该字段。
+
 ## 容易踩的地方
 
 - **Section 要字节稳定。** provider 每个 Run 都会被调用，返回值一变就产生补丁、打掉 prompt cache。每次都变的东西（时间、检索结果）用 Recall 或 Signal，不要放 Section。

@@ -9,12 +9,12 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
+    "@earendil-works/pi-ai": "~1.5.2",
     "@sofia/core": "workspace:*",
     "@sofia/admin-web": "workspace:*",
     "ws": "^8.18.0"
   },
   "devDependencies": {
-    "@earendil-works/pi-ai": "~1.5.2",
     "@types/ws": "^8.5.13"
   }
 }

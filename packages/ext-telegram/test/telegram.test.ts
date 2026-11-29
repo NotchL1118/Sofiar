@@ -67,7 +67,7 @@ async function boot() {
   const kernel = createKernel({
     home: mkdtempSync(join(tmpdir(), "sofia-tg-")),
     dbPath: ":memory:",
-    models: createModelRuntime(models, { main: { model: faux.getModel() } }),
+    models: createModelRuntime(models, { model: faux.getModel() }),
     secrets: (name) => (name === "TELEGRAM_BOT_TOKEN" ? "TOKEN" : undefined),
     extensions: [{ def: telegram, config: { ownerUserId: OWNER, debounceMs: 0, pollTimeoutSec: 1, apiBase: `http://127.0.0.1:${(tg.server.address() as AddressInfo).port}` } }],
   })
@@ -89,7 +89,7 @@ const owner = { id: OWNER, first_name: "阿洋" }
 const dm = { id: OWNER, type: "private", first_name: "阿洋" }
 const group = { id: -100123, type: "supergroup", title: "摸鱼小队" }
 
-it("主人私聊：high 优先级 Signal，回复投递回该聊天；/stop 不产生 Signal", async () => {
+it("Owner 的私聊：high 优先级 Signal，回复投递回该聊天；/stop 不产生 Signal", async () => {
   const t = await boot()
   t.faux.setResponses([fauxAssistantMessage("来了")])
   t.tg.push({ chat: dm, from: owner, text: "在吗" })
@@ -107,7 +107,7 @@ it("主人私聊：high 优先级 Signal，回复投递回该聊天；/stop 不�
   expect(t.signals()).toHaveLength(1)
 })
 
-it("群聊规范化：显示名冒充不算主人、贴纸、图片、回复与 @ 的 notes", async () => {
+it("群聊按账号识别 Owner，并规范化贴纸、图片、回复与 @ 提示", async () => {
   const t = await boot()
   t.faux.setResponses([fauxAssistantMessage("[[NO_REPLY]]"), fauxAssistantMessage("[[NO_REPLY]]"), fauxAssistantMessage("[[NO_REPLY]]")])
   t.tg.push({ chat: group, from: { id: 222, first_name: "阿洋" }, text: "@sofia_bot 你怎么看", reply_to_message: { from: { id: 333, first_name: "小王" }, text: "今天吃什么" } })
@@ -126,7 +126,7 @@ it("群聊规范化：显示名冒充不算主人、贴纸、图片、回复与 
   expect(t.tg.sent()).toEqual([])
 })
 
-it("telegram_send 工具跨 Room 发言；Section 列出主人私聊与群；投递短暂失败会重试", async () => {
+it("telegram_send 工具跨 Room 发言；Section 列出 Owner 的私聊与群；投递短暂失败会重试", async () => {
   const t = await boot()
   t.faux.setResponses([fauxAssistantMessage("嗯"), fauxAssistantMessage([fauxToolCall("telegram_send", { room: `telegram:direct:${OWNER}`, text: "群里有人找你", replyToMessageId: 7 })], { stopReason: "toolUse" }), fauxAssistantMessage("好的")])
   t.tg.push({ chat: dm, from: owner, text: "hi" })
@@ -142,7 +142,7 @@ it("telegram_send 工具跨 Room 发言；Section 列出主人私聊与群；投
     { chat_id: "-100123", text: "好的" },
   ])
   const sections = t.kernel.timeline.query({ types: ["system"] }).map((e) => (e.data as any).sections?.["channel:telegram"]).filter(Boolean)
-  expect(sections.at(-1)).toContain(`主人的私聊：telegram:direct:${OWNER}（私聊·阿洋）`)
+  expect(sections.at(-1)).toContain(`Owner 的私聊：telegram:direct:${OWNER}（私聊·阿洋）`)
   // 群是在第二个 Run 才认识的，下一个 Run 开始时才进 Section
   t.faux.setResponses([fauxAssistantMessage("[[NO_REPLY]]")])
   t.tg.push({ chat: group, from: { id: 333, first_name: "小王" }, text: "谢谢" })
@@ -155,7 +155,7 @@ it("缺少 token：扩展不加载，记 ext_error", async () => {
   const faux = fauxProvider()
   const models = createModels()
   models.setProvider(faux.provider)
-  const kernel = createKernel({ home: mkdtempSync(join(tmpdir(), "sofia-tg-")), dbPath: ":memory:", models: createModelRuntime(models, { main: { model: faux.getModel() } }), extensions: [{ def: telegram, config: { ownerUserId: 1 } }] })
+  const kernel = createKernel({ home: mkdtempSync(join(tmpdir(), "sofia-tg-")), dbPath: ":memory:", models: createModelRuntime(models, { model: faux.getModel() }), extensions: [{ def: telegram, config: { ownerUserId: 1 } }] })
   await kernel.start()
   expect(kernel.extensionInfos()[0]).toMatchObject({ status: "error", error: expect.stringContaining("TELEGRAM_BOT_TOKEN") })
   await kernel.stop()

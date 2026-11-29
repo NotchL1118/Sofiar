@@ -1,6 +1,6 @@
-import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai"
+import { type FauxResponseFactory, fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { defineExtension, type SofiaAPI } from "../src/index.ts"
+import { defineExtension, modelRefSchema, type SofiaAPI, validateExtensionConfig } from "../src/index.ts"
 import { deferred, fakeChannel, room, say, setup, tick, userText } from "./harness.ts"
 
 const main = room("main")
@@ -30,9 +30,10 @@ describe("基本流程", () => {
 
     expect(ch.delivered).toEqual([{ room: main.id, text: "你好呀" }])
     expect(t.entries().map((e) => e.type)).toEqual(["system", "signal", "assistant"])
-    expect(userText(t.requests[0]!)).toMatch(/^\[main · .+\] 阿洋（主人）：在吗$/)
+    expect(userText(t.requests[0]!)).toMatch(/^\[main · .+\] 阿洋 \[Owner\]：在吗$/)
     const system = t.requests[0]![0] as any
     expect(Object.keys(system.sections)).toEqual(["kernel"])
+    expect(t.of("llm_request")[0]).not.toHaveProperty("ext")
     const [run] = t.of("run_end")
     expect(run!.status).toBe("ok")
     expect(t.kernel.timeline.getRun(run!.run.id)).toMatchObject({ status: "ok", focusRoom: main.id })
@@ -53,10 +54,10 @@ describe("基本流程", () => {
     expect(ch.delivered).toEqual([])
     expect(t.of("run_end")).toHaveLength(4)
 
-    t.reply("主人好")
+    t.reply("Owner 好")
     ch.api.signal({ source: { kind: "internal", from: "heartbeat", room: main }, priority: "low", content: [{ type: "text", text: "问候" }] })
     await t.kernel.whenIdle()
-    expect(ch.delivered).toEqual([{ room: main.id, text: "主人好" }])
+    expect(ch.delivered).toEqual([{ room: main.id, text: "Owner 好" }])
   })
 
   it("每个 Run 从 Timeline 重建上下文；Section 不变时不产生补丁", async () => {
@@ -93,6 +94,56 @@ describe("基本流程", () => {
     expect(t.entries().map((e) => e.type)).toEqual(["system", "recall", "signal", "assistant"])
     expect(t.requests[0]!.map((m) => m.role)).toEqual(["system", "user"])
     expect(userText(t.requests[0]!)).toContain("<recall>\n你想起了这些：\n- 他喜欢猫\n</recall>\n\n[main")
+  })
+})
+
+describe("扩展模型选择", () => {
+  it("complete 使用默认或指定模型，逐次确定思考强度，并记录调用扩展", async () => {
+    const ch = fakeChannel()
+    const t = setup({ extensions: [ch.ext], thinking: "high" })
+    const other = fauxProvider({ provider: "other", api: "other-api", models: [{ id: "editor" }] })
+    t.models.setProvider(other.provider)
+    await t.kernel.start()
+    try {
+      const observed: (string | undefined)[] = []
+      const respond: FauxResponseFactory = (_ctx, options) => {
+        observed.push(options?.reasoning)
+        return fauxAssistantMessage("ok")
+      }
+      t.reply(respond)
+      other.setResponses([respond, respond, respond])
+      const ctx = { messages: [] }
+      const model = { provider: "other", id: "editor" }
+      expect(await ch.api.complete(ctx)).toMatchObject({ provider: "faux", model: "faux-1" })
+      expect(await ch.api.complete(ctx, { model })).toMatchObject({ provider: "other", model: "editor" })
+      await ch.api.complete(ctx, { model: { ...model, thinking: "low" } })
+      await ch.api.complete(ctx, { model: { ...model, thinking: "low" }, reasoning: "medium" })
+      expect(observed).toEqual(["high", undefined, "low", "medium"])
+      for (const missing of [{ ...model, id: "missing" }, { ...model, provider: "missing" }]) {
+        await expect(ch.api.complete(ctx, { model: missing })).rejects.toThrow(`provider "${missing.provider}" has no model "${missing.id}"`)
+      }
+      expect(t.of("llm_request").map(({ ext, model }) => [ext, model])).toEqual([
+        ["fake", "faux-1"], ["fake", "editor"], ["fake", "editor"], ["fake", "editor"],
+      ])
+    } finally {
+      await t.kernel.stop()
+    }
+  })
+
+  it("modelRefSchema 可作为可选字段编译，校验模型引用并保留识别标记", () => {
+    const field = modelRefSchema("整理记忆")
+    expect(field).toMatchObject({ xSofia: "model-ref", description: "整理记忆" })
+    const schema = { type: "object", properties: { model: field, second: modelRefSchema() } }
+    const ref = { provider: "faux", id: "editor" }
+    expect(validateExtensionConfig(schema, {})).toEqual([])
+    expect(validateExtensionConfig(schema, { model: ref })).toEqual([])
+    for (const thinking of ["minimal", "low", "medium", "high"]) {
+      expect(validateExtensionConfig(schema, { second: { ...ref, thinking } })).toEqual([])
+    }
+    for (const model of [null, "faux", {}, { id: "editor" }, { provider: "faux" }, { ...ref, provider: "" },
+      { ...ref, id: "" }, { ...ref, thinking: "invalid" }, { ...ref, other: true }]) {
+      expect(validateExtensionConfig(schema, { model })).not.toEqual([])
+    }
   })
 })
 
@@ -376,7 +427,7 @@ describe("失败与中止", () => {
     expect(t.of("run_end")[0]!.status).toBe("aborted")
     expect(ch.delivered).toEqual([])
     expect(t.entries().map((e) => e.type)).toEqual(["system", "signal", "assistant", "notice"])
-    expect((t.entries(["notice"])[0]!.data as any).text).toBe("（主人打断了你）")
+    expect((t.entries(["notice"])[0]!.data as any).text).toBe("（Owner 打断了你）")
 
     ch.api.signal(say(main, "换个话题"))
     await t.kernel.whenIdle()

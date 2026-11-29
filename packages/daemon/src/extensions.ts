@@ -26,18 +26,21 @@ export async function loadExtensions(config: SofiaConfig, home: string): Promise
   const result: LoadedExtensions = { loaded: [], skipped: [] }
   for (const entry of config.extensions ?? []) {
     const { use } = entry
-    if (entry.enabled === false) {
-      result.skipped.push({ name: use, use, status: "disabled", config: entry.config })
-      continue
-    }
+    const disabled = entry.enabled === false
+    const metadata = { use, ...(entry.config === undefined ? {} : { config: entry.config }) }
     try {
       const def = await jiti.import<ExtensionDef>(isLocal(use) ? resolve(home, use) : use, { default: true })
-      if (!def || typeof def.name !== "string" || typeof def.setup !== "function") {
+      if (!def || typeof def.name !== "string" || (!disabled && typeof def.setup !== "function")) {
         throw new Error("default export is not an extension (use defineExtension)")
       }
-      result.loaded.push({ def, use, ...(entry.config === undefined ? {} : { config: entry.config }) })
+      if (disabled) {
+        result.skipped.push({ ...metadata, name: def.name, status: "disabled", ...(def.configSchema ? { configSchema: def.configSchema } : {}) })
+      } else {
+        result.loaded.push({ ...metadata, def })
+      }
     } catch (e) {
-      result.skipped.push({ name: use, use, status: "error", error: e instanceof Error ? e.message : String(e), config: entry.config })
+      if (disabled) result.skipped.push({ ...metadata, name: use, status: "disabled" })
+      else result.skipped.push({ name: use, use, status: "error", error: e instanceof Error ? e.message : String(e), config: entry.config })
     }
   }
   return result

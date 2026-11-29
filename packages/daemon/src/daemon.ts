@@ -59,7 +59,7 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
       config: config.kernel ?? {},
       extensions: [...loaded, ...(options.extraExtensions ?? [])],
       host,
-      secrets: (name) => secrets[name] || process.env[name],
+      secrets: (name) => secrets.secrets?.[name] || process.env[name],
     })
     if (options.onEvent) kernel.events.subscribe(options.onEvent)
     await kernel.start()

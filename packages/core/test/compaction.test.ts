@@ -3,7 +3,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createAssistantMessageEventStream, fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai"
 import { describe, expect, it, vi } from "vitest"
-import { defineExtension, estimateContextTokens, type HookMap, type SofiaAPI } from "../src/index.ts"
+import { defineExtension, estimateContextTokens, estimateMessageTokens, type HookMap, type SofiaAPI } from "../src/index.ts"
 import { deferred, fakeChannel, room, say, setup, tick, userText } from "./harness.ts"
 
 const main = room("main")
@@ -102,9 +102,11 @@ describe("Compaction", () => {
     const dbPath = join(home, "timeline.db")
     const ch = fakeChannel()
     const sum = summarizer()
+    const reserveTokens = 750
+    const threshold = small.faux.models[0]!.contextWindow - reserveTokens
     const boot = () => setup({
       home, dbPath, extensions: [sum.ext, ch.ext], faux: small.faux,
-      config: { compaction: { reserveTokens: 750, keepRecentTokens: 350 } },
+      config: { compaction: { reserveTokens, keepRecentTokens: 350 } },
     })
     let t = boot()
     const exchange = async (question: string, answer: string) => {
@@ -113,12 +115,14 @@ describe("Compaction", () => {
       await t.kernel.whenIdle()
     }
     await t.kernel.start()
-    const shortQuestion = "q".repeat(176) // 含来源、时间和发言人，共 58 token
+    const shortQuestion = "q".repeat(176)
     await exchange("q".repeat(800), "a".repeat(2072))
     await exchange(shortQuestion, "a".repeat(1228))
+    const lastUsage = t.of("llm_request").at(-1)!.tokens
     ch.api.compact()
     await t.kernel.whenIdle()
-    expect(t.of("compaction")).toMatchObject([{ reason: "manual", ok: true, tokensBefore: 1209, tokensAfter: 720 }])
+    const rebuiltTokens = t.kernel.timeline.loadContext().messages.reduce((sum, message) => sum + estimateMessageTokens(message), 0)
+    expect(t.of("compaction")).toMatchObject([{ reason: "manual", ok: true, tokensBefore: lastUsage, tokensAfter: rebuiltTokens }])
 
     if (restart) {
       await t.kernel.stop()
@@ -128,7 +132,12 @@ describe("Compaction", () => {
     const previousEvents = t.of("compaction").length
     await exchange(shortQuestion, "好")
     const ctx = t.kernel.timeline.loadContext()
-    expect(estimateContextTokens(ctx.messages.slice(0, -1), ctx.usageStartIndex)).toBe(778)
+    const newSignal = ctx.messages.at(-2)!
+    expect(newSignal.role).toBe("signal")
+    const newSignalTokens = estimateMessageTokens(newSignal)
+    expect(lastUsage + newSignalTokens).toBeGreaterThan(threshold)
+    expect(rebuiltTokens + newSignalTokens).toBeLessThanOrEqual(threshold)
+    expect(estimateContextTokens(ctx.messages.slice(0, -1), ctx.usageStartIndex)).toBe(rebuiltTokens + newSignalTokens)
     expect(t.of("compaction")).toHaveLength(previousEvents)
     expect(ch.delivered.at(-1)?.text).toBe("好")
 
@@ -248,10 +257,11 @@ describe("Compaction", () => {
     const t = setup({ extensions: [sum.ext, tools, ch.ext], ...small })
     await t.kernel.start()
     t.reply(
-      fauxAssistantMessage([{ type: "text", text: long("思考").repeat(4) }, fauxToolCall("t_echo", {})], { stopReason: "toolUse" }),
+      fauxAssistantMessage([{ type: "text", text: long("思考").repeat(3) }, fauxToolCall("t_echo", {})], { stopReason: "toolUse" }),
       "查完了",
     )
-    ch.api.signal(say(main, long("帮我查")))
+    // 压缩前超过阈值，移除长问题后有足够空间接收下一条短消息。
+    ch.api.signal(say(main, long("帮我查").repeat(2)))
     await t.kernel.whenIdle()
 
     expect(sum.calls).toHaveLength(1)

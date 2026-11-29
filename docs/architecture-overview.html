@@ -130,8 +130,8 @@ footer{color:var(--muted);font-size:13px}
   <h2>术语 <span class="ref">GLOSSARY.md</span></h2>
   <div class="terms">
     <div class="grp">身份</div>
-    <div class="term"><b>Owner<span>主人</span></b><p>唯一的主人，由各 Channel 按平台账号 ID 判定。</p></div>
-    <div class="term"><b>Contact<span>联系人</span></b><p>主人以外的人，按 Channel 区分，不跨 Channel 合并。</p></div>
+    <div class="term"><b>Owner</b><p>Sofia 唯一专属陪伴的人，由各 Channel 按平台账号 ID 判定。</p></div>
+    <div class="term"><b>Contact<span>联系人</span></b><p>Owner 以外的人，按 Channel 区分，不跨 Channel 合并。</p></div>
     <div class="grp">场所</div>
     <div class="term"><b>Channel</b><p>一种接入方式，提供工具和 Section。Channel id 就是扩展名。</p></div>
     <div class="term"><b>Room</b><p>Channel 里一个具体对话场所。id 形如 <code>telegram:group:-100123</code>。</p></div>
@@ -150,8 +150,8 @@ footer{color:var(--muted);font-size:13px}
     <div class="term"><b>Silence Token</b><p>整条回复等于 <code>[[NO_REPLY]]</code> 时表示不说话。</p></div>
     <div class="term"><b>Trace</b><p>可选的行为观测记录，泳道图的数据源。</p></div>
     <div class="grp">构件</div>
-    <div class="term"><b>Extension<span>扩展</span></b><p>唯一的插件单位。Channel、人设、记忆、压缩都是扩展。</p></div>
-    <div class="term"><b>Model Role<span>模型角色</span></b><p><code>main</code>、<code>cheap</code> 等用途名，绑定到具体 provider 和模型。</p></div>
+    <div class="term"><b>Extension<span>扩展</span></b><p>Sofia 的扩展单位。Channel、人设、记忆、压缩都是扩展。</p></div>
+    <div class="term"><b>ModelRef<span>模型引用</span></b><p>用 provider 和模型 ID 指定主对话模型或扩展自己的模型。</p></div>
   </div>
 </section>
 
@@ -169,16 +169,18 @@ footer{color:var(--muted);font-size:13px}
     <div class="box kernel step"><b>调度</b><small>空闲时选优先级最高、同级最早的桶，一次取走全部 Signal 开 Run</small></div>
   </div>
   <ul>
-    <li>优先级由 Channel 标：主人私聊 <code>high</code>，群聊 <code>normal</code>，内部 Signal <code>low</code>。</li>
+    <li>优先级由 Channel 标：Owner 的私聊 <code>high</code>，群聊 <code>normal</code>，内部 Signal <code>low</code>。</li>
     <li>不抢占：群聊 Run 进行中来了私聊，等它结束后立刻处理。</li>
     <li>Run 结束时还没注入的 steer：<code>peekQueuedMessages()</code> 取副本再清空，Signal 放回原桶，notice 直接写入 Timeline。</li>
     <li>每条消息都会唤醒她，回不回由模型决定。</li>
   </ul>
   <h3>渲染（内核唯一渲染器）</h3>
+  <p>内核将显示名中的换行替换为空格。<code>isOwner</code> 为真时，发言人显示为 <code>阿洋 [Owner]</code> 这样的格式。如果显示名为空或恰为 <code>Owner</code>，就只显示 <code>[Owner]</code>。Contact 显示名中出现的 <code>[Owner]</code> 统一替换为 <code>(Owner)</code>，匹配时忽略大小写和方括号内两侧的空白。</p>
 <pre>[群聊·摸鱼小队 · 2026-11-10 23:40] 小王：今天的天气呢
-  （回复了 主人："明天去爬山"）
-[私聊·主人 · 2026-11-10 23:41] 主人（主人）：睡了吗
-&lt;internal from="heartbeat" at="2026-11-11 09:00"&gt;你已经 14 小时没和主人说话了…&lt;/internal&gt;</pre>
+  （回复了 阿洋："明天去爬山"）
+[私聊·阿洋 · 2026-11-10 23:41] 阿洋 [Owner]：睡了吗
+[桌面 · 2026-11-10 23:42] [Owner]：在吗
+&lt;internal from="heartbeat" at="2026-11-11 13:42"&gt;现在是 2026-11-11 13:42，你已经 14 小时没和 Owner 说话了。可以考虑主动问候；如果不想打扰，只回复 [[NO_REPLY]]。&lt;/internal&gt;</pre>
 </section>
 
 <section>
@@ -208,7 +210,7 @@ footer{color:var(--muted);font-size:13px}
         <li>流式重试只在第一个内容事件之前，默认 3 次。</li>
         <li>Run 失败：写 notice，调用 <code>onRunError</code> 告诉 Room，Signal 不重放。</li>
         <li>只把“她以为成功、实际失败”的事告诉她：投递持续失败时，Run 中 steer 注入 notice，已结束就写入 Timeline，不唤醒新 Run。</li>
-        <li><code>sofia.abortRun()</code>：desktop 停止按钮、Telegram <code>/stop</code>、admin。写 notice「主人打断了你」。</li>
+        <li><code>sofia.abortRun()</code>：desktop 停止按钮、Telegram <code>/stop</code>、admin。写 notice「（Owner 打断了你）」。</li>
         <li>hook 超时：默认 10s，压缩相关 120s。</li>
       </ul>
     </div>
@@ -239,7 +241,7 @@ footer{color:var(--muted);font-size:13px}
     <span class="arrow">→</span>
     <div class="box kernel step"><b>选切点</b><small>按主模型的近期保留量选切点，默认约 20k token</small></div>
     <span class="arrow">→</span>
-    <div class="box ext step"><b>before_compact</b><small>ext-compaction 默认用 main 生成摘要，首个有效结果生效</small></div>
+    <div class="box ext step"><b>before_compact</b><small>ext-compaction 默认用主对话模型生成摘要，首个有效结果生效</small></div>
     <span class="arrow">→</span>
     <div class="box kernel step"><b>写 compaction 条目</b></div>
     <span class="arrow">→</span>
@@ -279,7 +281,7 @@ sofia.on(event, handler)            sofia.events.subscribe(fn)        // hook / 
 sofia.registerChannel({ deliver, onDelta?, onRunError?, debounceMs?, maxWaitMs? })
 sofia.registerTool(tool)       → { name: "telegram_send", unregister() }
 sofia.registerSection(name, ({ reason: "run" | "rebuild" }) => string | null)
-sofia.signal({...})                 sofia.complete("cheap", context)
+sofia.signal({...})                 sofia.complete(context, { model })
 sofia.timeline.query({...})         sofia.currentRun()
 sofia.abortRun()                    sofia.compact()
 sofia.host.{ extensions, readConfig, writeConfig, restart }          // 给 ext-admin</pre>
@@ -317,11 +319,11 @@ sofia.host.{ extensions, readConfig, writeConfig, restart }          // 给 ext-
     <thead><tr><th>扩展</th><th>做什么</th></tr></thead>
     <tbody>
       <tr><td><code>ext-persona</code></td><td>读 persona.md，作为 <code>persona</code> Section；隐私约束也写在这里</td></tr>
-      <tr><td><code>ext-memory-md</code></td><td><code>memory</code> Section（rebuild 时刷新）；在 <code>compacted</code> 时用 cheap 模型对 memory.md 做增量编辑</td></tr>
-      <tr><td><code>ext-compaction</code></td><td><code>before_compact</code> 返回“交接简报”：近期按 Room 的事、未完成的约定、主人状态与情绪、各 Room 关键人物近况</td></tr>
+      <tr><td><code>ext-memory-md</code></td><td><code>memory</code> Section（rebuild 时刷新）；在 <code>compacted</code> 时用配置的模型对 memory.md 做增量编辑</td></tr>
+      <tr><td><code>ext-compaction</code></td><td><code>before_compact</code> 返回“交接简报”：近期按 Room 的事、未完成的约定、Owner 的状态与情绪、各 Room 关键人物近况</td></tr>
       <tr><td><code>ext-telegram</code></td><td>私聊 / 群 Room；isOwner 按 user id；<code>telegram_send</code>；<code>/stop</code> 中止</td></tr>
       <tr><td><code>ext-desktop</code></td><td>WebSocket 服务端，Room <code>desktop:direct:main</code>；客户端连上后注册 <code>desktop_expression</code> / <code>desktop_motion</code></td></tr>
-      <tr><td><code>ext-heartbeat</code></td><td>cron 或空闲 N 小时产生内部 Signal，默认目标为主人最近活跃的私聊 Room</td></tr>
+      <tr><td><code>ext-heartbeat</code></td><td>cron 或空闲 N 小时产生内部 Signal，默认目标为 Owner 最近活跃的私聊 Room</td></tr>
       <tr><td><code>ext-trace</code></td><td>订阅事件流写入 trace.db，默认不存完整 payload</td></tr>
       <tr><td><code>ext-admin</code></td><td>本地 HTTP/WS：扩展管理、按 configSchema 生成配置表单、重启、停止 Run、立即压缩、泳道图</td></tr>
     </tbody>
@@ -332,13 +334,11 @@ sofia.host.{ extensions, readConfig, writeConfig, restart }          // 给 ext-
   <h2>配置示例 <span class="ref">§9</span></h2>
 <pre>{
   "providers": {
-    "anthropic": { "secret": "ANTHROPIC_API_KEY" },
-    "my-proxy":  { "api": "openai-completions", "baseUrl": "https://example.com/v1", "secret": "PROXY_KEY" }
+    "anthropic": {},
+    "my-proxy":  { "api": "openai-completions", "baseUrl": "https://example.com/v1",
+      "models": [{ "id": "deepseek-chat", "contextWindow": 128000, "maxTokens": 8192 }] }
   },
-  "models": {
-    "main":  { "provider": "anthropic", "id": "claude-sonnet-4-6" },
-    "cheap": { "provider": "my-proxy",  "id": "deepseek-chat" }
-  },
+  "model": { "provider": "anthropic", "id": "claude-sonnet-4-6" },
   "kernel": {
     "maxTurnsPerRun": null,
     "compaction": {
@@ -346,7 +346,10 @@ sofia.host.{ extensions, readConfig, writeConfig, restart }          // 给 ext-
       "modelOverrides": { "anthropic/claude-sonnet-4-6": { "reserveTokens": 125000 } }
     }
   },
-  "extensions": [ { "use": "@sofia/ext-persona" }, { "use": "@sofia/ext-telegram", "config": { "ownerUserId": 123456 } }, … ]
+  "extensions": [
+    { "use": "@sofia/ext-persona" },
+    { "use": "@sofia/ext-memory-md", "config": { "model": { "provider": "my-proxy", "id": "deepseek-chat" } } }
+  ]
 }</pre>
   <p style="font-size:13px;color:var(--muted)">extensions 的顺序同时决定 hook 顺序和 Section 顺序。改配置后 v1 整体重启生效。</p>
 </section>

@@ -6,6 +6,7 @@ import { homedir } from "node:os"
 import { join } from "node:path"
 import { getBuiltinProviders } from "@earendil-works/pi-ai/providers/all"
 import type { SofiaConfig } from "@sofia/core"
+import { buildModelRuntime, extensionModelRefs, readModelRef } from "./models.ts"
 
 export interface CustomModelDef {
   id: string
@@ -15,15 +16,18 @@ export interface CustomModelDef {
 }
 
 export interface ProviderConfig {
-  /** secrets.json 键名或同名环境变量 */
-  secret?: string
-  /** 以下三项只用于自定义 provider */
+  /** 以下三项只用于自定义 provider；API Key 按 provider ID 存放在 secrets.json 的 providers 中 */
   api?: string
   baseUrl?: string
   models?: CustomModelDef[]
 }
 
-export type Secrets = Record<string, string>
+export interface Secrets {
+  /** 按 provider ID 一一对应的模型供应商 API Key */
+  providers?: Record<string, string>
+  /** 扩展通过 sofia.secret(name) 读取的命名密钥 */
+  secrets?: Record<string, string>
+}
 
 export const SUPPORTED_APIS = [
   "openai-completions",
@@ -55,15 +59,33 @@ export function readConfig(home: string): SofiaConfig {
   return readJson(path) as SofiaConfig
 }
 
+function isStringMap(v: unknown): v is Record<string, string> {
+  return isObject(v) && Object.values(v).every((item) => typeof item === "string")
+}
+
 export function readSecrets(home: string): Secrets {
   const path = join(home, "secrets.json")
-  return existsSync(path) ? (readJson(path) as Secrets) : {}
+  if (!existsSync(path)) return {}
+  const raw = readJson(path)
+  if (
+    !isObject(raw)
+    || !Object.keys(raw).every((key) => key === "providers" || key === "secrets")
+    || (raw.providers !== undefined && !isStringMap(raw.providers))
+    || (raw.secrets !== undefined && !isStringMap(raw.secrets))
+  ) {
+    throw new Error(`${path}: expected { providers?, secrets? } string maps`)
+  }
+  return {
+    ...(raw.providers ? { providers: { ...raw.providers } } : {}),
+    ...(raw.secrets ? { secrets: { ...raw.secrets } } : {}),
+  }
 }
 
 /** 校验后原子写入 config.json。 */
 export function writeConfig(home: string, config: SofiaConfig): void {
   const problems = checkConfig(config)
   if (problems.length > 0) throw new Error(`invalid config: ${problems.join("; ")}`)
+  buildModelRuntime(config, readSecrets(home))
   const path = join(home, "config.json")
   writeFileSync(`${path}.tmp`, `${JSON.stringify(config, null, 2)}\n`)
   renameSync(`${path}.tmp`, path)
@@ -103,7 +125,7 @@ export function isBuiltinProvider(name: string): boolean {
   return (getBuiltinProviders() as string[]).includes(name)
 }
 
-/** 结构性校验：provider 定义、自定义模型、Model Role 引用、扩展条目。返回问题列表。 */
+/** 结构性校验：provider 定义、自定义模型、模型引用、扩展条目。返回问题列表。 */
 export function checkConfig(config: unknown): string[] {
   const problems: string[] = []
   if (!isObject(config)) return ["config must be a JSON object"]
@@ -114,6 +136,9 @@ export function checkConfig(config: unknown): string[] {
     if (!isObject(p)) {
       problems.push(`providers.${name} must be an object`)
       continue
+    }
+    if ("secret" in p && p.secret !== undefined) {
+      problems.push(`providers.${name}.secret is no longer supported; store provider API keys under providers.${name} in secrets.json`)
     }
     const custom = p.api !== undefined || p.baseUrl !== undefined || p.models !== undefined
     if (!custom) {
@@ -138,18 +163,19 @@ export function checkConfig(config: unknown): string[] {
     }
   }
 
-  const models = isObject(config.models) ? config.models : {}
-  if (!isObject(models.main)) problems.push("models.main is required")
-  for (const [role, ref] of Object.entries(models)) {
-    if (!isObject(ref) || typeof ref.provider !== "string" || typeof ref.id !== "string") {
-      problems.push(`models.${role} must have provider and id`)
-      continue
-    }
-    const provider = providers[ref.provider]
+  if (config.models !== undefined) problems.push("models is no longer supported; use top-level model and extension config.model")
+  const refs = extensionModelRefs(config.extensions, problems)
+  if (config.model === undefined) problems.push("model is required")
+  else {
+    const ref = readModelRef(config.model, "model", problems)
+    if (ref) refs.unshift({ path: "model", ref })
+  }
+  for (const { path, ref } of refs) {
+    const provider = Object.hasOwn(providers, ref.provider) ? providers[ref.provider] : undefined
     if (!provider && !isBuiltinProvider(ref.provider)) {
-      problems.push(`models.${role}: unknown provider "${ref.provider}"`)
+      problems.push(`${path}: unknown provider "${ref.provider}"`)
     } else if (Array.isArray(provider?.models) && !provider.models.some((m) => m?.id === ref.id)) {
-      problems.push(`models.${role}: provider "${ref.provider}" has no model "${ref.id}"`)
+      problems.push(`${path}: provider "${ref.provider}" has no model "${ref.id}"`)
     }
   }
 

@@ -189,7 +189,7 @@ export type SofiaEvent = { at: number; runId?: string; /** 所属 Run 内的第�
   | { type: "steered"; signal: Signal }
   | { type: "run_start"; run: RunInfo; signals: number }
   | { type: "run_end"; run: RunInfo; status: RunStatus; error?: string }
-  | { type: "llm_request"; model: string; role: string; tokens: number; cost: number; ms?: number; stopReason?: string }
+  | { type: "llm_request"; ext?: string; model: string; tokens: number; cost: number; ms?: number; stopReason?: string }
   | { type: "llm_retry"; attempt: number; delayMs: number; error: string }
   | { type: "delivery"; room: string; ok: boolean; error?: string }
   | { type: "section_patch"; sections: string[] }
@@ -215,15 +215,36 @@ export interface Logger {
 
 // ───────────────────────── 模型 ─────────────────────────
 
+export interface ModelRef {
+  provider: string
+  id: string
+  thinking?: ThinkingLevel
+}
+
+export function modelRefSchema(description?: string) {
+  return {
+    type: "object",
+    xSofia: "model-ref",
+    ...(description === undefined ? {} : { description }),
+    properties: {
+      provider: { type: "string", minLength: 1 },
+      id: { type: "string", minLength: 1 },
+      thinking: { type: "string", enum: ["minimal", "low", "medium", "high"] },
+    },
+    required: ["provider", "id"],
+    additionalProperties: false,
+  } as const
+}
+
 export interface ResolvedModel {
   model: Model<Api>
   thinking?: ThinkingLevel
 }
 
-/** 内核访问模型的唯一入口；由 daemon 依据 config.json 的 providers / models 构建。 */
+/** 内核访问模型的唯一入口；由 daemon 依据 配置的 provider 和模型构建。 */
 export interface ModelRuntime {
-  /** Model Role → 模型；未配置的角色回退到 `main`。 */
-  resolve(role: string): ResolvedModel
+  /** 省略 ref 时使用主对话模型；显式引用必须存在。 */
+  resolve(ref?: ModelRef): ResolvedModel
   stream(model: Model<Api>, context: Context, options?: SimpleStreamOptions): ReturnType<import("@earendil-works/pi-ai").Models["streamSimple"]>
   complete(model: Model<Api>, context: Context, options?: SimpleStreamOptions): Promise<AssistantMessage>
 }
@@ -241,7 +262,7 @@ export interface ExtensionInfo {
 
 export interface SofiaConfig {
   providers?: Record<string, unknown>
-  models?: Record<string, { provider: string; id: string; thinking?: ThinkingLevel }>
+  model?: ModelRef
   kernel?: Partial<Omit<KernelConfig, "compaction" | "retry">> & {
     compaction?: Partial<KernelConfig["compaction"]>
     retry?: Partial<KernelConfig["retry"]>
@@ -285,7 +306,7 @@ export interface SofiaAPI<Config = unknown> {
   /** ~/.sofia/ext/<name>/ */
   readonly dataDir: string
   readonly log: Logger
-  /** 读取密钥：secrets.json 的键，或同名环境变量；没有则 undefined */
+  /** 读取扩展密钥：secrets.json 中 secrets 的键，或同名环境变量；没有则 undefined */
   secret(name: string): string | undefined
 
   on<E extends HookName>(event: E, handler: HookHandler<E>): () => void
@@ -297,7 +318,7 @@ export interface SofiaAPI<Config = unknown> {
   registerSection(name: string, provider: SectionProvider): () => void
 
   signal(input: SignalInput): void
-  complete(role: string, context: Context, opts?: SimpleStreamOptions): Promise<AssistantMessage>
+  complete(context: Context, opts?: SimpleStreamOptions & { model?: ModelRef }): Promise<AssistantMessage>
 
   readonly timeline: { query(q: TimelineQuery): TimelineEntry[] }
   currentRun(): { id: string; focusRoom?: RoomRef } | undefined

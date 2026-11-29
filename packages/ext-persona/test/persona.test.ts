@@ -15,7 +15,7 @@ function boot(home: string, config?: { file?: string }) {
   const kernel = createKernel({
     home,
     dbPath: ":memory:",
-    models: createModelRuntime(models, { main: { model: faux.getModel() } }),
+    models: createModelRuntime(models, { model: faux.getModel() }),
     extensions: [{ def: persona, config }, { def: probe }],
   })
   const warnings: string[] = []

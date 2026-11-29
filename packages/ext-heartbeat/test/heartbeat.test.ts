@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import type { Signal } from "@sofia/core"
+import { formatTime, type Signal } from "@sofia/core"
 import { fakeChannel, room, say, setup } from "../../core/test/harness.ts"
 import heartbeat, { parseCron } from "../src/index.ts"
 
@@ -38,10 +38,10 @@ describe("ext-heartbeat", () => {
     return { ch, t, internal, advance }
   }
 
-  it("cron 命中：low 优先级 internal Signal，目标为主人最近活跃的私聊 Room，回复自动投递", async () => {
+  it("cron 命中：low 优先级 internal Signal，目标为 Owner 最近活跃的私聊 Room，回复自动投递", async () => {
     const b = await boot({ cron: ["0 9 * * *", "not a cron"] })
     expect(b.t.of("log").map((e) => e.message)).toEqual(["ignoring invalid cron expression: not a cron"])
-    b.t.reply("早", "[[NO_REPLY]]", "主人早上好")
+    b.t.reply("早", "[[NO_REPLY]]", "Owner 早上好")
     b.ch.api.signal(say(room("摸鱼小队", "group"), "群里说一句"))
     await b.advance(0)
     b.ch.api.signal(say(main, "我去睡了"))
@@ -51,14 +51,15 @@ describe("ext-heartbeat", () => {
     await b.advance(MIN) // 09:00
     const [signal] = b.internal()
     expect(signal).toMatchObject({ priority: "low", source: { kind: "internal", from: "heartbeat", room: { id: main.id } } })
-    expect((signal!.content[0] as any).text).toBe("现在是 2026-11-10 09:00，可以考虑主动问候；如果不想打扰，只回复 [[NO_REPLY]]。")
-    expect(b.ch.delivered.at(-1)).toEqual({ room: main.id, text: "主人早上好" })
+    const scheduledTime = formatTime(new Date("2026-11-10T09:00:00").getTime())
+    expect((signal!.content[0] as any).text).toBe(`现在是 ${scheduledTime}，如果顺着最近聊过的事真有话想说、或冒出想分享的念头，可以自然开口；刚聊完不久或没什么特别想说的，就只回复 [[NO_REPLY]]，不必为了打卡而问候。`)
+    expect(b.ch.delivered.at(-1)).toEqual({ room: main.id, text: "Owner 早上好" })
     await b.advance(2 * HOUR)
     expect(b.internal()).toHaveLength(1)
     await b.t.kernel.stop()
   })
 
-  it("空闲：超过 idleHours 提醒一次，之后每隔 idleHours 再提醒；主人说话即重置", async () => {
+  it("空闲：超过 idleHours 提醒一次，之后每隔 idleHours 再提醒；Owner 说话即重置", async () => {
     const b = await boot({ idleHours: 6 })
     b.t.reply("嗯", "[[NO_REPLY]]", "[[NO_REPLY]]", "在", "[[NO_REPLY]]")
     b.ch.api.signal(say(main, "我出门了"))
@@ -66,13 +67,13 @@ describe("ext-heartbeat", () => {
     expect(b.internal()).toHaveLength(0)
     await b.advance(2 * MIN)
     expect(b.internal()).toHaveLength(1)
-    expect((b.internal()[0]!.content[0] as any).text).toContain("你已经 6 小时没和主人说话了。")
+    expect((b.internal()[0]!.content[0] as any).text).toContain("你已经 6 小时没和 Owner 说话了。")
 
     await b.advance(5 * HOUR)
     expect(b.internal()).toHaveLength(1)
     await b.advance(HOUR + MIN)
     expect(b.internal()).toHaveLength(2)
-    expect((b.internal()[1]!.content[0] as any).text).toContain("你已经 12 小时没和主人说话了。")
+    expect((b.internal()[1]!.content[0] as any).text).toContain("你已经 12 小时没和 Owner 说话了。")
 
     b.ch.api.signal(say(main, "我回来了"))
     await b.advance(5 * HOUR)
@@ -82,7 +83,7 @@ describe("ext-heartbeat", () => {
     await b.t.kernel.stop()
   })
 
-  it('target: "none" 或找不到主人私聊时无目标，不自动投递', async () => {
+  it('target: "none" 或找不到 Owner 的私聊时无目标，不自动投递', async () => {
     const b = await boot({ cron: ["0 9 * * *"], target: "none" })
     b.t.reply("嗯", "没人听得到")
     b.ch.api.signal(say(main, "在吗"))

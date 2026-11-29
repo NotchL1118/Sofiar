@@ -2,6 +2,36 @@
   "name": "@sofia/admin-web",
   "version": "0.1.0",
   "private": true,
-  "description": "管理页前端：纯静态文件，由 ext-admin 托管，无构建步骤",
-  "exports": { "./package.json": "./package.json" }
+  "type": "module",
+  "description": "Sofia 的本地管理工作台，由 ext-admin 托管",
+  "exports": {
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "typecheck": "tsc -b",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@radix-ui/react-dialog": "^1.3.1",
+    "@radix-ui/react-popover": "^1.3.1",
+    "@radix-ui/react-select": "^2.4.1",
+    "@radix-ui/react-switch": "^1.4.1",
+    "lucide-react": "^0.577.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1"
+  },
+  "devDependencies": {
+    "@sofia/core": "workspace:*",
+    "@tailwindcss/vite": "^4.1.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "tailwindcss": "^4.1.0",
+    "typescript": "^5.9.0",
+    "vite": "^7.3.8",
+    "vitest": "^3.2.0"
+  }
 }

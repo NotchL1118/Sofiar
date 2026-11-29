@@ -3,9 +3,15 @@
  * 本扩展就是适配层：对桌面客户端而言，它相当于 Telegram 服务器之于 ext-telegram。
  * 协议见 apps/desktop/README.md。
  */
+import { randomUUID } from "node:crypto"
 import type { IncomingMessage } from "node:http"
-import { defineExtension, type RoomRef, type Signal } from "@sofia/core"
+import { defineExtension, type Signal } from "@sofia/core"
 import { type WebSocket, WebSocketServer } from "ws"
+import { readHistory, ROOM, type DesktopChatItem } from "./history.ts"
+import { createBubbleQueue, defaultPacing, type DesktopPacing, type SentBubble } from "./pacing.ts"
+import { createStreamSplitter, splitMessages } from "./split.ts"
+
+export { ROOM }
 
 export interface DesktopConfig {
   /** 默认 47822 */
@@ -14,14 +20,30 @@ export interface DesktopConfig {
   allowedOrigins?: string[]
   /** 单张图片 base64 的上限（字符数），默认约 8MB */
   maxImageChars?: number
+  pacing?: DesktopPacing
 }
 
-export const ROOM: RoomRef = { channel: "desktop", id: "desktop:direct:main", label: "桌面", kind: "direct" }
-
 type ClientMessage =
-  | { type: "hello"; expressions?: unknown; motions?: unknown }
-  | { type: "say"; text?: unknown; images?: unknown }
+  | { type: "hello"; expressions?: unknown; motions?: unknown; historyLimit?: unknown }
+  | { type: "history"; beforeSeq?: unknown; limit?: unknown }
+  | { type: "say"; text?: unknown; images?: unknown; clientId?: unknown }
   | { type: "stop" }
+
+type ActiveRun = {
+  id: string
+  status: "thinking" | "speaking"
+  hadOwnerSignal: boolean
+  spokeInRun: boolean
+  stopped: boolean
+}
+
+function createReply() {
+  return { splitter: createStreamSplitter(), enqueued: 0, sent: 0, persisted: false, preview: [] as DesktopChatItem[] }
+}
+
+function liveItem(bubble: SentBubble): DesktopChatItem {
+  return { ...bubble, role: "her", seq: 0, id: randomUUID() }
+}
 
 const names = (value: unknown): string[] =>
   Array.isArray(value) ? [...new Set(value.filter((v): v is string => typeof v === "string" && v.length > 0 && v.length <= 64))].slice(0, 100) : []
@@ -34,6 +56,15 @@ export default defineExtension<DesktopConfig>({
       port: { type: "number", description: "WebSocket 端口，默认 47822" },
       allowedOrigins: { type: "array", items: { type: "string" }, description: "额外允许连接的网页来源" },
       maxImageChars: { type: "number" },
+      pacing: {
+        type: "object", description: "连续发送桌面气泡时的停顿",
+        properties: {
+          enabled: { type: "boolean", default: defaultPacing.enabled },
+          baseMs: { type: "number", minimum: 0, default: defaultPacing.baseMs },
+          perCharMs: { type: "number", minimum: 0, default: defaultPacing.perCharMs },
+          maxMs: { type: "number", minimum: 0, default: defaultPacing.maxMs },
+        },
+      },
     },
   },
   setup(sofia) {
@@ -43,19 +74,150 @@ export default defineExtension<DesktopConfig>({
     const clients = new Set<WebSocket>()
     let server: WebSocketServer | undefined
 
-    /** 能力来自最近一次 hello；全部断开后清空。变化在下一个 Run 开始生效。 */
-    let registered: { unregister(): void }[] = []
-    const clearCapabilities = () => {
-      for (const r of registered.splice(0)) r.unregister()
-    }
     const broadcast = (message: object) => {
       const data = JSON.stringify(message)
       for (const ws of clients) if (ws.readyState === ws.OPEN) ws.send(data)
     }
 
+    let run: ActiveRun | undefined
+    let stream: ReturnType<typeof createReply> | undefined
+    // Timeline 在 deliver 前已落整条回复。重连窗口的历史只应展示其中已经弹出的部分。
+    const drainingReplies = new Map<string, { sent: number }>()
+    const activeToolMessages = new Set<DesktopChatItem[]>()
+    let silencedOnIdle = false
+    let status: "idle" | ActiveRun["status"] = "idle"
+    const queue = createBubbleQueue(config.pacing, () => clients.size > 0, updateStatus)
+
+    function updateStatus(): void {
+      if (!queue.pending) drainingReplies.clear()
+      const activity = run && !run.stopped ? run.status : "idle"
+      const next = queue.pending || stream ? "speaking" : activity
+      if (next === status) return
+      status = next
+      broadcast({ type: "run_state", status, ...(status === "idle" && silencedOnIdle ? { silenced: true } : {}) })
+      if (status === "idle") silencedOnIdle = false
+    }
+
+    function enqueueReply(reply: ReturnType<typeof createReply>, texts: string[]): void {
+      if (!texts.length) return
+      if (run) {
+        run.status = "speaking"
+        run.spokeInRun = true
+        updateStatus()
+      }
+      // 同一条流的下一段可能在队列刚排空后才到达，仍是连续气泡。
+      const continuation = reply.enqueued > 0
+      reply.enqueued += texts.length
+      void queue.enqueue(texts, (message) => {
+        reply.sent++
+        if (reply === stream && !reply.persisted) reply.preview.push(liveItem(message))
+        broadcast({ type: "reply_end", ...message })
+      }, continuation)
+    }
+
+    function trackPersistedReply(reply: ReturnType<typeof createReply>): void {
+      if (!run) return
+      const [entry] = sofia.timeline.query({ runId: run.id, types: ["assistant"], limit: 1 })
+      if (entry) drainingReplies.set(entry.id, reply)
+    }
+
+    const unsubscribe = sofia.events.subscribe((e) => {
+      if (e.type === "run_start" && e.run.focusRoom?.id === ROOM.id) {
+        run = { id: e.run.id, status: "thinking", hadOwnerSignal: false, spokeInRun: false, stopped: false }
+        silencedOnIdle = false
+        updateStatus()
+        return
+      }
+      if (!run || e.runId !== run.id) return
+      switch (e.type) {
+        case "llm_request":
+          // 内核已写入这条 assistant，deliver hook 可能仍在等待。
+          if (!e.ext && stream) stream.persisted = true
+          break
+        case "message_start":
+          if (e.message.role === "assistant") stream = undefined
+          break
+        case "message_end":
+          // 失败或中止不会进入 deliver，直接丢弃尾段；正常消息交由 deliver（微任务）取走，避免竞态清空导致重复发泡。
+          if (e.message.role === "assistant" && (e.message.stopReason === "error" || e.message.stopReason === "aborted")) {
+            stream = undefined
+            updateStatus()
+          }
+          // 以本轮实际消费的 Signal 为准，包括说话途中追加进来的 Owner 消息。
+          if (e.message.role === "signal" && e.message.signal.source.kind === "room" && e.message.signal.source.room.id === ROOM.id) {
+            run.hadOwnerSignal = true
+          }
+          break
+        case "turn_start":
+        case "tool_execution_start":
+          run.status = "thinking"
+          updateStatus()
+          break
+        case "run_end": {
+          stream = undefined
+          silencedOnIdle = e.status === "ok" && run.hadOwnerSignal && !run.spokeInRun && !run.stopped
+          run = undefined
+          updateStatus()
+          break
+        }
+      }
+    })
+
+    const send = sofia.registerTool({
+      name: "send",
+      label: "桌面留言",
+      description: "向 Owner 的桌面窗口（desktop:direct:main）依次发送 1 到 10 条消息。",
+      parameters: {
+        type: "object",
+        properties: { messages: { type: "array", items: { type: "string" }, description: "每个元素是一条独立的桌面消息" } },
+        required: ["messages"], additionalProperties: false,
+      },
+      execute: async (_id, p: { messages: string[] }, signal) => {
+        if (!Array.isArray(p.messages) || !p.messages.every((text) => typeof text === "string")) throw new Error("messages 必须是字符串数组")
+        const texts = p.messages.map((text) => text.trim()).filter(Boolean)
+        if (!texts.length) throw new Error("messages 不能为空")
+        if (texts.length > 10) throw new Error("每次最多发送 10 条消息")
+        signal?.throwIfAborted()
+        if (run?.stopped) throw new Error("桌面发送已停止")
+        if (run) {
+          run.spokeInRun = true
+          run.status = "speaking"
+          updateStatus()
+        }
+        signal?.addEventListener("abort", queue.clear, { once: true })
+        const preview: DesktopChatItem[] = []
+        activeToolMessages.add(preview)
+        try {
+          const messages = await queue.enqueue(texts, (message) => {
+            preview.push(liveItem(message))
+            broadcast({ type: "reply_end", ...message, proactive: true })
+          })
+          const text = messages.length === texts.length ? "已发送到桌面" : `已停止发送，发出 ${messages.length} 条`
+          return { content: [{ type: "text", text }], details: { room: ROOM.id, messages } }
+        } finally {
+          activeToolMessages.delete(preview)
+          signal?.removeEventListener("abort", queue.clear)
+        }
+      },
+    })
+
+    // 最近一次 hello 提供形象能力。最后一个窗口断开时只撤销形象工具。
+    const registered: { unregister(): void }[] = []
+    const capabilityLines: string[] = []
+    const clearCapabilities = () => {
+      for (const r of registered.splice(0)) r.unregister()
+      capabilityLines.length = 0
+    }
+    sofia.registerSection("channel:desktop", () => [
+      "# 桌面",
+      "Owner 的电脑上有你的桌面窗口，对应 Room 是 desktop:direct:main。",
+      "在桌面聊天时，想连续发多条消息，在两条之间空一行即可，每一段会单独发成一条气泡。围栏代码块里的空行会保留在代码中。",
+      `用 ${send.name}({ messages: ["第一条", "第二条"] }) 可以向 Owner 的桌面窗口依次留言，每次最多 10 条。窗口暂未打开时，Owner 下次打开也能看到。`,
+      ...capabilityLines,
+    ].join("\n"))
+
     function setCapabilities(expressions: string[], motions: string[]): void {
       clearCapabilities()
-      const lines = ["# 桌面", "主人的电脑桌面上有你的形象，主人正通过它和你说话；这个 Room 是 desktop:direct:main。"]
       const tool = (kind: "expression" | "motion", options: string[], what: string) => {
         if (options.length === 0) return
         const reg = sofia.registerTool({
@@ -71,25 +233,55 @@ export default defineExtension<DesktopConfig>({
           },
         })
         registered.push(reg)
-        lines.push(`用 ${reg.name} 可以${what}：${options.join("、")}`)
+        capabilityLines.push(`用 ${reg.name} 可以${what}：${options.join("、")}`)
       }
       tool("expression", expressions, "做表情")
       tool("motion", motions, "做动作")
-      if (registered.length > 0) lines.push("表情和动作是说话时的点缀，想用再用，不必每次都用。")
-      const text = lines.join("\n")
-      const unregister = sofia.registerSection("channel:desktop", () => text)
-      registered.push({ unregister })
+      if (registered.length > 0) capabilityLines.push("表情和动作是说话时的点缀，想用再用，不必每次都用。")
     }
 
     sofia.registerChannel({
       debounceMs: 0,
-      deliver: async (_room, text) => {
-        if (clients.size === 0) return sofia.log.info("desktop client not connected; reply dropped")
-        broadcast({ type: "reply_end", text })
+      deliver: async (room, text) => {
+        if (room.id !== ROOM.id || run?.stopped) return
+        // 入队即返回，下一 Turn 的 deliver 不会被前一 Turn 的停顿挡住。
+        const reply = stream ?? createReply()
+        enqueueReply(reply, stream ? stream.splitter.flush() : splitMessages(text))
+        if (reply.sent < reply.enqueued) trackPersistedReply(reply)
+        stream = undefined
+        updateStatus()
       },
-      onDelta: (_room, delta) => broadcast({ type: "reply_delta", text: delta }),
-      onRunError: (_room, error) => broadcast({ type: "error", message: error.message }),
+      onDelta: (room, delta) => {
+        if (room.id !== ROOM.id || run?.stopped || !delta) return
+        stream ??= createReply()
+        if (run) run.status = "speaking"
+        updateStatus()
+        enqueueReply(stream, stream.splitter.push(delta))
+      },
+      onRunError: (room, error) => {
+        if (room.id !== ROOM.id) return
+        stream = undefined
+        broadcast({ type: "error", message: error.message })
+        updateStatus()
+      },
     })
+
+    function sendHistory(ws: WebSocket, requestedLimit: unknown, requestedCursor?: unknown): void {
+      const limit = typeof requestedLimit === "number" && Number.isFinite(requestedLimit)
+        ? Math.min(100, Math.max(1, Math.floor(requestedLimit))) : 40
+      const beforeSeq = typeof requestedCursor === "number" && Number.isSafeInteger(requestedCursor) && requestedCursor > 0
+        ? requestedCursor : undefined
+      // 首屏也包含已经弹出、尚未随 assistant 或工具结果写入 Timeline 的气泡。
+      if (stream?.persisted) trackPersistedReply(stream)
+      const live: DesktopChatItem[] = []
+      if (beforeSeq === undefined) {
+        if (stream && !stream.persisted) live.push(...stream.preview)
+        for (const messages of activeToolMessages) live.push(...messages)
+      }
+      const page = readHistory(sofia, Math.max(1, limit - live.length), beforeSeq, drainingReplies)
+      page.items.push(...live)
+      ws.send(JSON.stringify({ type: "history", ...page, reset: beforeSeq === undefined }))
+    }
 
     function onMessage(ws: WebSocket, raw: string): void {
       let message: ClientMessage
@@ -101,23 +293,37 @@ export default defineExtension<DesktopConfig>({
       switch (message?.type) {
         case "hello":
           setCapabilities(names(message.expressions), names(message.motions))
+          sendHistory(ws, message.historyLimit)
+          ws.send(JSON.stringify({ type: "run_state", status }))
           return
+        case "history":
+          return sendHistory(ws, message.limit, message.beforeSeq)
         case "say": {
-          const content: Signal["content"] = []
+          const images: NonNullable<DesktopChatItem["images"]> = []
           const text = typeof message.text === "string" ? message.text.trim() : ""
-          if (text) content.push({ type: "text", text })
           for (const image of Array.isArray(message.images) ? message.images.slice(0, 8) : []) {
             const { data, mimeType } = (image ?? {}) as { data?: unknown; mimeType?: unknown }
             if (typeof data === "string" && typeof mimeType === "string" && /^image\//.test(mimeType) && data.length <= maxImage) {
-              content.push({ type: "image", data, mimeType })
+              images.push({ data, mimeType })
             }
           }
-          if (content.length === 0) return
-          // sender 恒为主人：能连上本机这个端口的就是主人（见 verifyClient）
-          sofia.signal({ source: { kind: "room", room: ROOM, sender: { id: "owner", name: "主人", isOwner: true } }, priority: "high", content })
+          if (!text && images.length === 0) return
+          const id = randomUUID()
+          const at = Date.now()
+          const item: DesktopChatItem = { seq: 0, id, role: "me", text, ...(images.length ? { images } : {}), at }
+          broadcast({ type: "user_message", item, ...(typeof message.clientId === "string" ? { clientId: message.clientId } : {}) })
+          const content: Signal["content"] = []
+          if (text) content.push({ type: "text", text })
+          for (const image of images) content.push({ type: "image", ...image })
+          // sender 恒为 Owner：能连上本机这个端口的就是 Owner（见 verifyClient）
+          sofia.signal({ id, at, source: { kind: "room", room: ROOM, sender: { id: "owner", name: "Owner", isOwner: true } }, priority: "high", content })
           return
         }
         case "stop":
+          stream = undefined
+          if (run) run.stopped = true
+          silencedOnIdle = false
+          queue.clear()
           return sofia.abortRun("desktop stop")
         default:
           ws.send(JSON.stringify({ type: "error", message: `unknown message type: ${String((message as any)?.type)}` }))
@@ -151,17 +357,24 @@ export default defineExtension<DesktopConfig>({
             onMessage(ws, data.toString())
           } catch (e) {
             sofia.log.error(`desktop message failed: ${e instanceof Error ? e.message : String(e)}`)
+            ws.send(JSON.stringify({ type: "error", message: "处理桌面消息失败" }))
           }
         })
         ws.on("close", () => {
           clients.delete(ws)
-          if (clients.size === 0) clearCapabilities()
+          if (clients.size === 0) {
+            queue.offline()
+            clearCapabilities()
+          }
         })
         ws.on("error", () => {})
       })
     })
 
     sofia.on("shutdown", async () => {
+      unsubscribe()
+      stream = undefined
+      queue.clear()
       for (const ws of clients) ws.terminate()
       await new Promise<void>((resolve) => (server ? server.close(() => resolve()) : resolve()))
     })

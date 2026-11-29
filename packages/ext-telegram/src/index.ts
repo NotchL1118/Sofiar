@@ -8,7 +8,7 @@ import { join } from "node:path"
 import { defineExtension, type RoomRef, type Signal } from "@sofia/core"
 
 export interface TelegramConfig {
-  /** 主人的 Telegram 用户 ID（数字）。只依据它判定主人，绝不依据显示名 */
+  /** Owner 的 Telegram 用户 ID（数字）。只依据它判定 Owner，绝不依据显示名 */
   ownerUserId: number
   /** bot token 的密钥名，默认 TELEGRAM_BOT_TOKEN */
   tokenSecret?: string
@@ -77,7 +77,7 @@ export default defineExtension<TelegramConfig>({
   configSchema: {
     type: "object",
     properties: {
-      ownerUserId: { type: "number", description: "主人的 Telegram 用户 ID" },
+      ownerUserId: { type: "number", description: "Owner 的 Telegram 用户 ID" },
       tokenSecret: { type: "string", description: "bot token 的密钥名，默认 TELEGRAM_BOT_TOKEN" },
       debounceMs: { type: "number" },
       apiBase: { type: "string" },
@@ -184,7 +184,7 @@ export default defineExtension<TelegramConfig>({
       return [
         "# Telegram",
         `用 ${send.name} 工具可以在 Telegram 的任意 Room 里说话（你直接写出的回复只会发到当前关注的 Room）。`,
-        owner.length > 0 ? `主人的私聊：${owner.map((r) => `${r.id}（${r.label}）`).join("、")}` : "还不知道主人的私聊 Room（主人还没在 Telegram 上找过你）。",
+        owner.length > 0 ? `Owner 的私聊：${owner.map((r) => `${r.id}（${r.label}）`).join("、")}` : "还不知道 Owner 的私聊 Room（Owner 还没在 Telegram 上找过你）。",
         ...(groups.length > 0 ? ["你所在的群：", ...groups.map((r) => `- ${r.id}（${r.label}）`)] : []),
       ].join("\n")
     })

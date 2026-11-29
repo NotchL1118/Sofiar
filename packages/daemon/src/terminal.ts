@@ -3,7 +3,7 @@
  * 不属于官方扩展清单；`sofia start --terminal` 时追加。
  *
  *   /room <名字> [group]   切换（或新建）Room；默认是私聊
- *   /as <名字>             以某个 Contact 的身份发言      /me   变回主人
+ *   /as <名字>             以某个 Contact 的身份发言      /me   变回 Owner
  *   /stop                  打断当前 Run                    /compact  立即压缩
  *   /rooms                 列出 Room                       /quit     退出
  */
@@ -62,7 +62,7 @@ export function createTerminalExtension(options: TerminalOptions = {}): Extensio
         [
           "# 终端（terminal）",
           `你可以用 ${send.name} 工具在下列 Room 里说话：`,
-          ...[...rooms.values()].map((r) => `- ${r.id}（${r.label}${r.kind === "direct" ? "，主人的私聊" : ""}）`),
+          ...[...rooms.values()].map((r) => `- ${r.id}（${r.label}${r.kind === "direct" ? "，Owner 的私聊" : ""}）`),
         ].join("\n"),
       )
 
@@ -84,7 +84,7 @@ export function createTerminalExtension(options: TerminalOptions = {}): Extensio
             return print(contact ? `→ 以「${contact}」的身份发言` : "用法：/as <名字>"), true
           case "me":
             contact = undefined
-            return print("→ 以主人的身份发言"), true
+            return print("→ 以 Owner 的身份发言"), true
           case "stop":
             return sofia.abortRun(), true
           case "compact":
@@ -109,7 +109,7 @@ export function createTerminalExtension(options: TerminalOptions = {}): Extensio
               kind: "room",
               room,
               // 身份只取决于 /as 状态，相当于平台账号 ID；显示名不参与判定
-              sender: { id: isOwner ? "owner" : `contact:${contact}`, name: contact ?? "主人", isOwner },
+              sender: { id: isOwner ? "owner" : `contact:${contact}`, name: contact ?? "Owner", isOwner },
             },
             priority: isOwner && room.kind === "direct" ? "high" : "normal",
             content: [{ type: "text", text: line }],

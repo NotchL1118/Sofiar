@@ -8,29 +8,28 @@ import { fileURLToPath } from "node:url"
 import { createModels, fauxAssistantMessage, fauxProvider } from "@earendil-works/pi-ai"
 import { createModelRuntime } from "@sofia/core"
 import { describe, expect, it } from "vitest"
-import { acquireLock, buildModelRuntime, checkConfig, createTerminalExtension, readSecrets, startDaemon } from "../src/index.ts"
+import { acquireLock, buildModelRuntime, checkConfig, createTerminalExtension, loadExtensions, readSecrets, startDaemon } from "../src/index.ts"
 
 const tmp = () => mkdtempSync(join(tmpdir(), "sofia-daemon-"))
 const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms))
 
 const baseConfig = {
   providers: {
-    anthropic: { secret: "ANTHROPIC_API_KEY" },
+    anthropic: {},
     "my-proxy": {
       api: "openai-completions",
       baseUrl: "https://example.com/v1",
-      secret: "PROXY_KEY",
       models: [{ id: "deepseek-chat", contextWindow: 128000, maxTokens: 8192 }],
     },
   },
-  models: { main: { provider: "my-proxy", id: "deepseek-chat", thinking: "low" as const } },
+  model: { provider: "my-proxy", id: "deepseek-chat", thinking: "low" as const },
 }
 
 function fauxModels() {
   const faux = fauxProvider()
   const models = createModels()
   models.setProvider(faux.provider)
-  return { faux, runtime: createModelRuntime(models, { main: { model: faux.getModel() } }) }
+  return { faux, runtime: createModelRuntime(models, { model: faux.getModel() }) }
 }
 
 describe("单实例锁", () => {
@@ -96,19 +95,27 @@ describe("单实例锁", () => {
 })
 
 describe("配置", () => {
-  it("密钥文件格式错误时只报告路径和原因", () => {
+  it("密钥文件读取分离的 providers 与 secrets，格式错误时只报告路径和原因", () => {
     const home = tmp()
     const path = join(home, "secrets.json")
     writeFileSync(path, "invalid example")
     expect(() => readSecrets(home)).toThrow(new Error(`${path}: invalid JSON`))
+    writeFileSync(path, '{"DEEPSEEK_API_KEY":"legacy-flat"}')
+    expect(() => readSecrets(home)).toThrow(new Error(`${path}: expected { providers?, secrets? } string maps`))
+    writeFileSync(path, JSON.stringify({ providers: { deepseek: "sk-1" }, secrets: { TELEGRAM_BOT_TOKEN: "bot-1" } }))
+    expect(readSecrets(home)).toEqual({ providers: { deepseek: "sk-1" }, secrets: { TELEGRAM_BOT_TOKEN: "bot-1" } })
   })
 
   it("checkConfig 报出各类问题", () => {
     expect(checkConfig(baseConfig)).toEqual([])
-    expect(checkConfig({})).toEqual(["models.main is required"])
+    expect(checkConfig({})).toEqual(["model is required"])
     const problems = checkConfig({
-      providers: { nope: {}, proxy: { api: "soap", baseUrl: "x", models: [{ id: "m" }] }, anthropic: { baseUrl: "x" } },
-      models: { main: { provider: "ghost", id: "x" }, cheap: { provider: "my", id: "y" } },
+      providers: {
+        nope: {},
+        proxy: { api: "soap", baseUrl: "x", models: [{ id: "m" }] },
+        anthropic: { baseUrl: "x", secret: "OLD_KEY" },
+      },
+      model: { provider: "ghost", id: "x" },
       extensions: [{ enabled: false }],
     })
     expect(problems).toEqual(
@@ -118,21 +125,62 @@ describe("配置", () => {
         "providers.proxy.models[0].contextWindow must be a positive number",
         "providers.proxy.models[0].maxTokens must be a positive number",
         expect.stringContaining("providers.anthropic: built-in provider name cannot be redefined"),
-        'models.main: unknown provider "ghost"',
+        expect.stringContaining("providers.anthropic.secret is no longer supported"),
+        'model: unknown provider "ghost"',
         "extensions[0].use is required",
       ]),
     )
-    expect(checkConfig({ ...baseConfig, models: { main: { provider: "my-proxy", id: "missing" } } })).toEqual([
-      'models.main: provider "my-proxy" has no model "missing"',
+    expect(checkConfig({ ...baseConfig, model: { provider: "my-proxy", id: "missing" } })).toEqual([
+      'model: provider "my-proxy" has no model "missing"',
     ])
   })
 
-  it("buildModelRuntime：自定义 provider 的模型元数据、未配置的角色回退 main、内置模型不存在时报错", () => {
-    const runtime = buildModelRuntime(baseConfig, {})
-    const main = runtime.resolve("main")
-    expect(main).toMatchObject({ thinking: "low", model: { id: "deepseek-chat", provider: "my-proxy", api: "openai-completions", contextWindow: 128000, maxTokens: 8192, baseUrl: "https://example.com/v1" } })
-    expect(runtime.resolve("cheap")).toBe(main)
-    expect(() => buildModelRuntime({ models: { main: { provider: "anthropic", id: "no-such-model" } } }, {})).toThrow(/has no model "no-such-model"/)
+  it("拒绝旧模型表，并校验默认及已启用扩展的模型引用", () => {
+    expect(checkConfig({ ...baseConfig, models: {} })).toEqual([
+      "models is no longer supported; use top-level model and extension config.model",
+    ])
+    for (const model of [null, "chat", { provider: "", id: "chat" }, { provider: "faux", id: "" }]) {
+      expect(checkConfig({ model })).toEqual(["model must have provider and id"])
+    }
+    const model = { ...baseConfig.model, thinking: "off" }
+    expect(checkConfig({ ...baseConfig, model }).join(" ")).toContain("thinking")
+    const configs = [
+      { model },
+      { model: { id: "chat" } },
+      { model: { provider: "missing", id: "chat" } },
+      { provider: "calendar", id: "work", tasks: [{ editor: { provider: "my-proxy", id: "unknown" } }] },
+    ]
+    const extensions = configs.map((config) => ({ use: "test", config }))
+    expect(checkConfig({ ...baseConfig, extensions })).toEqual([
+      expect.stringMatching(/extensions\[0\].config.model.*thinking/),
+      "extensions[1].config.model must have provider and id",
+      'extensions[2].config.model: unknown provider "missing"',
+      'extensions[3].config.tasks[0].editor: provider "my-proxy" has no model "unknown"',
+    ])
+    expect(checkConfig({ ...baseConfig, extensions: extensions.map((ext) => ({ ...ext, enabled: false })) })).toEqual([])
+  })
+
+  it("构建默认模型并注册仅由扩展引用的内置 provider", () => {
+    const model = { provider: "anthropic", id: "claude-sonnet-4-6" }
+    const config = {
+      ...baseConfig,
+      providers: { "my-proxy": baseConfig.providers["my-proxy"] },
+      extensions: [
+        { use: "@sofia/ext-memory-md", config: { model } },
+        { use: "unused", enabled: false, config: { model: { provider: "missing", id: "missing" } } },
+      ],
+    }
+    const runtime = buildModelRuntime(config, {})
+    expect(runtime.resolve()).toMatchObject({ thinking: "low", model: { id: "deepseek-chat", provider: "my-proxy", api: "openai-completions", contextWindow: 128000, maxTokens: 8192, baseUrl: "https://example.com/v1" } })
+    expect(runtime.resolve(model).model).toMatchObject(model)
+    expect(runtime.resolve(model).thinking).toBeUndefined()
+    const extra = buildModelRuntime({ ...config, extensions: [] }, {}, {}, [model])
+    expect(extra.resolve(model).model).toMatchObject(model)
+    const missing = { ...model, id: "no-such-model" }
+    expect(() => runtime.resolve(missing)).toThrow('provider "anthropic" has no model "no-such-model"')
+    expect(() => buildModelRuntime({ model: missing }, {})).toThrow(/model: provider "anthropic" has no model/)
+    expect(() => buildModelRuntime({ ...config, extensions: [{ use: "memory", config: { model: missing } }] }, {}))
+      .toThrow('extensions[0].config.model: provider "anthropic" has no model "no-such-model"')
   })
 
   it("检查压缩预算与逐模型覆盖，允许单字段覆盖和带斜线的模型 ID", () => {
@@ -151,6 +199,19 @@ describe("配置", () => {
 })
 
 describe("daemon", () => {
+  it("禁用扩展只读元信息，定义无效或文件缺失时仍保留配置条目", async () => {
+    const home = tmp()
+    writeFileSync(join(home, "metadata.ts"), 'export default { name: "metadata" }')
+    writeFileSync(join(home, "invalid.ts"), 'export default { name: 3, configSchema: {} }')
+    const uses = ["./metadata.ts", "./invalid.ts", "./missing.ts"]
+    const extensions = uses.map((use) => ({ use, enabled: false, config: { tag: "off" } }))
+    const { loaded, skipped } = await loadExtensions({ ...baseConfig, extensions }, home)
+    expect(loaded).toEqual([])
+    expect(skipped).toEqual(extensions.map(({ use, config }, i) => ({
+      name: i === 0 ? "metadata" : use, use, status: "disabled", config,
+    })))
+  })
+
   it("加载本地 TS 扩展、跑通一次对话；禁用与失败的扩展被跳过；单实例；host 读写配置", async () => {
     const home = tmp()
     writeFileSync(
@@ -175,22 +236,36 @@ describe("daemon", () => {
       ],
     }
     writeFileSync(join(home, "config.json"), JSON.stringify(config))
+    writeFileSync(join(home, "secrets.json"), JSON.stringify({ providers: { "my-proxy": "provider-only" }, secrets: { ECHO_TOKEN: "ext-only" } }))
     const { faux, runtime } = fauxModels()
     const daemon = await startDaemon({ home, models: runtime })
     try {
       await expect(startDaemon({ home, models: runtime })).rejects.toThrow(/already running/)
-      expect(daemon.host.extensions().map((e) => [e.name, e.status])).toEqual([["echo", "loaded"], ["./missing.ts", "error"], ["./echo.ts", "disabled"]])
+      const extensions = daemon.host.extensions()
+      expect(extensions.map((e) => [e.name, e.status])).toEqual([["echo", "loaded"], ["./missing.ts", "error"], ["echo", "disabled"]])
+      expect(extensions[2]).toEqual({
+        name: "echo", use: "./echo.ts", status: "disabled",
+        configSchema: { type: "object", properties: { tag: { type: "string" } }, required: ["tag"] },
+      })
 
       const echo = (globalThis as any).__echo
+      expect(echo.sofia.secret("ECHO_TOKEN")).toBe("ext-only")
+      expect(echo.sofia.secret("my-proxy")).toBeUndefined()
+      expect(echo.sofia.secret("providers")).toBeUndefined()
       faux.setResponses([fauxAssistantMessage("你好")])
       const room = { channel: "echo", id: "echo:direct:main", label: "main", kind: "direct" as const }
-      echo.sofia.signal({ source: { kind: "room", room, sender: { id: "o", name: "主人", isOwner: true } }, priority: "high", content: [{ type: "text", text: "在吗" }] })
+      echo.sofia.signal({ source: { kind: "room", room, sender: { id: "o", name: "Owner", isOwner: true } }, priority: "high", content: [{ type: "text", text: "在吗" }] })
       await daemon.kernel.whenIdle()
       expect(echo.delivered).toEqual(["> 你好"])
       expect(existsSync(join(home, "timeline.db"))).toBe(true)
 
       expect(echo.sofia.host.readConfig()).toEqual(config)
-      expect(() => echo.sofia.host.writeConfig({ models: {} })).toThrow(/models.main is required/)
+      expect(() => daemon.host.writeConfig({})).toThrow(/model is required/)
+      const missing = { provider: "anthropic", id: "no-such-model" }
+      expect(() => daemon.host.writeConfig({ ...config, model: missing })).toThrow(/has no model "no-such-model"/)
+      expect(() => daemon.host.writeConfig({ ...config, extensions: [{ use: "@sofia/ext-memory-md", config: { model: missing } }] }))
+        .toThrow(/extensions\[0\].config.model: provider "anthropic" has no model/)
+      expect(daemon.host.readConfig()).toEqual(config)
       echo.sofia.host.writeConfig({ ...config, kernel: { maxTurnsPerRun: 5 } })
       expect(JSON.parse(readFileSync(join(home, "config.json"), "utf8")).kernel).toEqual({ maxTurnsPerRun: 5 })
     } finally {
@@ -213,13 +288,13 @@ describe("daemon", () => {
   it("配置有误时拒绝启动并释放锁", async () => {
     const home = tmp()
     writeFileSync(join(home, "config.json"), "{}")
-    await expect(startDaemon({ home })).rejects.toThrow(/models.main is required/)
+    await expect(startDaemon({ home })).rejects.toThrow(/model is required/)
     expect(existsSync(join(home, "daemon.lock"))).toBe(false)
   })
 })
 
 describe("终端 Channel", () => {
-  it("多 Room、主人与 Contact 身份、/stop 不产生 Signal", async () => {
+  it("多 Room、Owner 与 Contact 身份、/stop 不产生 Signal", async () => {
     const home = tmp()
     writeFileSync(join(home, "config.json"), JSON.stringify(baseConfig))
     const { faux, runtime } = fauxModels()
@@ -243,9 +318,9 @@ describe("终端 Channel", () => {
       await tick()
       await daemon.kernel.whenIdle()
 
-      expect(seen[0]).toMatch(/\[私聊·main · [^\]]+\] 主人（主人）：在吗/)
+      expect(seen[0]).toMatch(/\[私聊·main · [^\]]+\] \[Owner\]：在吗/)
       expect(seen[1]).toMatch(/\[群聊·摸鱼小队 · [^\]]+\] 小王：大家好/)
-      expect(seen[1]).not.toContain("小王（主人）")
+      expect(seen[1]).not.toContain("小王 [Owner]")
       expect(out).toContain("[私聊·main] Sofia：私聊回复")
       expect(out).toContain("[群聊·摸鱼小队] Sofia：群里回复")
       const signals = daemon.kernel.timeline.query({ types: ["signal"] })
@@ -270,6 +345,15 @@ describe("CLI", () => {
     const bad = run(home, "check")
     expect(bad.status).toBe(1)
     expect(bad.stderr).toContain("extension ./nope.ts")
+
+    const unknownModel = { provider: "anthropic", id: "no-such-model" }
+    const extensions = [{ use: "@sofia/ext-memory-md", config: { model: unknownModel } }]
+    writeFileSync(join(home, "config.json"), JSON.stringify({ ...baseConfig, extensions }))
+    const invalid = run(home, "check")
+    expect(invalid.status).toBe(1)
+    expect(invalid.stderr).toContain('extensions[0].config.model: provider "anthropic" has no model "no-such-model"')
+    await expect(startDaemon({ home })).rejects.toThrow(/extensions\[0\].config.model/)
+    expect(existsSync(join(home, "daemon.lock"))).toBe(false)
 
     writeFileSync(join(home, "config.json"), JSON.stringify(baseConfig))
     const ok = run(home, "check")

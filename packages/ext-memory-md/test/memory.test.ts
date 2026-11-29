@@ -1,7 +1,7 @@
 import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { fauxAssistantMessage } from "@earendil-works/pi-ai"
+import { fauxAssistantMessage, fauxProvider } from "@earendil-works/pi-ai"
 import { describe, expect, it } from "vitest"
 import { fakeChannel, room, say, setup, userText } from "../../core/test/harness.ts"
 import memory, { applyOps, listEntries, parseOps } from "../src/index.ts"
@@ -11,9 +11,9 @@ const long = (tag: string) => tag + "a".repeat(800)
 
 describe("编辑操作", () => {
   it("解析：容忍列表符号、全角冒号、代码围栏，忽略认不出的行", () => {
-    expect(parseOps("```\n- ADD: 主人周五去上海\nUPDATE 2：主人喜欢猫，养了团子\n`REMOVE #1`\n好的，以上是操作\nNONE\n```")).toEqual([
-      { op: "add", text: "主人周五去上海" },
-      { op: "update", index: 2, text: "主人喜欢猫，养了团子" },
+    expect(parseOps("```\n- ADD: Owner 周五去上海\nUPDATE 2：Owner 喜欢猫，养了团子\n`REMOVE #1`\n好的，以上是操作\nNONE\n```")).toEqual([
+      { op: "add", text: "Owner 周五去上海" },
+      { op: "update", index: 2, text: "Owner 喜欢猫，养了团子" },
       { op: "remove", index: 1 },
     ])
   })
@@ -48,28 +48,28 @@ describe("ext-memory-md", () => {
   }
 
   it("Section 只在 rebuild 时刷新；compacted 时按编辑操作更新文件、留历史，并在检查点里立即生效", async () => {
-    const b = boot("- 主人叫阿洋\n- 主人喜欢猫\n")
+    const b = boot("- Owner 叫阿洋\n- Owner 喜欢猫\n")
     await b.t.kernel.start()
     expect(b.memorySections()).toHaveLength(1)
-    expect(b.memorySections()[0]).toContain("- 主人叫阿洋\n- 主人喜欢猫")
+    expect(b.memorySections()[0]).toContain("- Owner 叫阿洋\n- Owner 喜欢猫")
 
     // 两次压缩之间手改文件：Section 字节不变
-    writeFileSync(join(b.home, "memory.md"), "- 主人叫阿洋\n- 主人喜欢猫\n- 手动加的一条\n")
+    writeFileSync(join(b.home, "memory.md"), "- Owner 叫阿洋\n- Owner 喜欢猫\n- 手动加的一条\n")
     await b.chat(["1", "2", "3"])
     expect(b.memorySections()).toHaveLength(1)
 
-    b.t.reply("UPDATE 2: 主人喜欢猫，养了一只叫团子的橘猫\nADD: 主人 2026-11-13 要去上海出差（私聊）")
+    b.t.reply("UPDATE 2: Owner 喜欢猫，养了一只叫团子的橘猫\nADD: Owner 2026-11-13 要去上海出差（私聊）")
     b.ch.api.compact()
     await b.t.kernel.whenIdle()
 
     const request = b.t.requests.at(-1)!
-    expect(userText(request)).toContain("1. 主人叫阿洋\n2. 主人喜欢猫\n3. 手动加的一条")
-    expect(userText(request)).toMatch(/【即将被遗忘的对话记录】\n\[main · [^\]]+\] 阿洋（主人）：问1/)
+    expect(userText(request)).toContain("1. Owner 叫阿洋\n2. Owner 喜欢猫\n3. 手动加的一条")
+    expect(userText(request)).toMatch(/【即将被遗忘的对话记录】\n\[main · [^\]]+\] 阿洋 \[Owner\]：问1/)
     expect(userText(request)).toContain("预算 1500 token")
-    expect(b.t.of("llm_request").at(-1)).toMatchObject({ role: "cheap" })
+    expect(b.t.of("llm_request").at(-1)).toMatchObject({ ext: "memory-md", model: "faux-1" })
 
     const file = readFileSync(join(b.home, "memory.md"), "utf8")
-    expect(file).toBe("- 主人叫阿洋\n- 主人喜欢猫，养了一只叫团子的橘猫\n- 手动加的一条\n- 主人 2026-11-13 要去上海出差（私聊）\n")
+    expect(file).toBe("- Owner 叫阿洋\n- Owner 喜欢猫，养了一只叫团子的橘猫\n- 手动加的一条\n- Owner 2026-11-13 要去上海出差（私聊）\n")
     const history = readdirSync(join(b.home, "ext", "memory-md", "history"))
     expect(history).toHaveLength(1)
     expect(readFileSync(join(b.home, "ext", "memory-md", "history", history[0]!), "utf8")).toContain("- 手动加的一条")
@@ -83,29 +83,32 @@ describe("ext-memory-md", () => {
   })
 
   it("没有文件时 Section 不存在；NONE 不写文件；请求失败只记 hook 错误，压缩照常完成", async () => {
-    const b = boot(undefined, { budgetTokens: 10, role: "main" })
+    const b = boot(undefined, { budgetTokens: 10, model: { provider: "notes", id: "editor" } })
+    const notes = fauxProvider({ provider: "notes", api: "notes-api", models: [{ id: "editor" }] })
+    b.t.models.setProvider(notes.provider)
     await b.t.kernel.start()
     expect(b.memorySections()).toEqual([])
     await b.chat(["1", "2", "3"])
 
-    b.t.reply("NONE")
+    notes.setResponses([fauxAssistantMessage("NONE")])
     b.ch.api.compact()
     await b.t.kernel.whenIdle()
+    expect(b.t.of("llm_request").at(-1)).toMatchObject({ ext: "memory-md", model: "editor" })
     expect(existsSync(join(b.home, "memory.md"))).toBe(false)
 
     await b.chat(["4", "5"])
-    b.t.reply(fauxAssistantMessage([], { stopReason: "error", errorMessage: "invalid api key" }))
+    notes.setResponses([fauxAssistantMessage([], { stopReason: "error", errorMessage: "invalid api key" })])
     b.ch.api.compact()
     await b.t.kernel.whenIdle()
     expect(b.t.of("hook").filter((h) => h.error).map((h) => [h.event, h.error])).toEqual([["compacted", "invalid api key"]])
     expect(b.t.entries(["compaction"])).toHaveLength(2)
 
     await b.chat(["6", "7"])
-    b.t.reply("ADD: 主人叫阿洋")
+    notes.setResponses([fauxAssistantMessage("ADD: Owner 叫阿洋")])
     b.ch.api.compact()
     await b.t.kernel.whenIdle()
-    expect(readFileSync(join(b.home, "memory.md"), "utf8")).toBe("- 主人叫阿洋\n")
-    expect(b.memorySections().at(-1)).toContain("- 主人叫阿洋")
+    expect(readFileSync(join(b.home, "memory.md"), "utf8")).toBe("- Owner 叫阿洋\n")
+    expect(b.memorySections().at(-1)).toContain("- Owner 叫阿洋")
     expect(existsSync(join(b.home, "ext", "memory-md", "history"))).toBe(false)
   })
 })

@@ -4,11 +4,10 @@
  */
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
-import { defineExtension, renderEntries } from "@sofia/core"
+import { defineExtension, type ModelRef, modelRefSchema, renderEntries } from "@sofia/core"
 
 export interface CompactionConfig {
-  /** 用于摘要的 Model Role，默认 main。可指定 cheap 等其他角色。 */
-  role?: string
+  model?: ModelRef
   /** 覆盖摘要的系统提示词 */
   prompt?: string
   /** 同上，从文件读取（相对数据目录）；优先于 prompt */
@@ -20,13 +19,13 @@ export const DEFAULT_PROMPT = `你是上下文摘要助手。下面是一个陪�
 简报用第二人称（"你"指 Sofia）、纯文本，包含四部分：
 1. 近期发生的事（按 Room 分开写，保留具体的人名、时间、原话里的关键细节）
 2. 进行中的话题与未完成的约定（谁答应了谁什么、什么时候）
-3. 主人当前的状态与情绪
+3. Owner 当前的状态与情绪
 4. 各 Room 关键人物近况
 
 要求：
 - 如果给了已有的简报，在它的基础上更新：保留仍然有效的内容，并入新的，删掉已经结束或过时的；不要另起一份。
 - 只写记录里出现过的事实，不推测，不评价。
-- 主人在私聊里说的事要注明是私聊里说的。
+- Owner 在私聊里说的事要注明是私聊里说的。
 - 控制在 800 字以内。只输出简报本身。`
 
 export default defineExtension<CompactionConfig>({
@@ -34,7 +33,7 @@ export default defineExtension<CompactionConfig>({
   configSchema: {
     type: "object",
     properties: {
-      role: { type: "string", description: "用于摘要的 Model Role，默认 main，可指定 cheap 等其他角色" },
+      model: modelRefSchema("用于生成交接简报的模型；不设则跟随主对话模型"),
       prompt: { type: "string", description: "覆盖摘要的系统提示词" },
       promptFile: { type: "string", description: "从文件读取摘要提示词（相对数据目录）" },
     },
@@ -64,9 +63,8 @@ export default defineExtension<CompactionConfig>({
         .filter(Boolean)
         .join("\n\n")
       const reply = await sofia.complete(
-        config.role ?? "main",
         { systemPrompt: systemPrompt(), messages: [{ role: "user", content: user, timestamp: Date.now() }] },
-        { signal },
+        { ...(config.model ? { model: config.model } : {}), signal },
       )
       // 抛异常 = 摘要失败：内核本次不压缩、上下文不变
       if (reply.stopReason === "error" || reply.stopReason === "aborted") {

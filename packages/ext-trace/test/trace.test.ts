@@ -28,6 +28,8 @@ async function run(config: object) {
   t.reply(fauxAssistantMessage([fauxToolCall("t_echo", {})], { stopReason: "toolUse" }), "回复里的秘密")
   ch.api.signal(say(main, "消息里的秘密"))
   await t.kernel.whenIdle()
+  t.reply("完成")
+  await ch.api.complete({ messages: [] })
   const runId = t.of("run_start")[0]!.run.id
   await t.kernel.stop()
   const db = new DatabaseSync(join(home, "trace.db"))
@@ -45,6 +47,7 @@ it("把事件流写入 trace.db：kind / run_id / turn / room / ext / ms；默�
   }
   expect(kinds).not.toContain("message_update")
 
+  expect(rows.filter((r) => r.kind === "llm_request").map((r) => r.ext)).toEqual([null, null, "fake"])
   const inRun = rows.filter((r) => r.run_id === runId)
   expect(inRun.every((r) => r.room === main.id)).toBe(true)
   expect(rows.filter((r) => r.kind === "turn_end").map((r) => r.turn)).toEqual([1, 2])

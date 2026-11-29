@@ -1,35 +1,60 @@
-# admin-web
+# Sofia 管理工作台
 
-Sofia 的管理页前端。纯静态（`index.html` + `app.js` + `style.css`），没有构建步骤、没有框架，由 `ext-admin` 托管在 `http://127.0.0.1:47820/`。
+`@sofia/admin-web` 使用 Vite、React 19、TypeScript、Tailwind CSS、Radix UI 和 Lucide。启用 `@sofia/ext-admin` 后，Owner 可以在同一个本地页面查看 Daemon 的运行状态、浏览 Timeline、调整配置、编辑人设和检查 Trace。
 
-改这里的文件后刷新浏览器即可；后端在 `packages/ext-admin/src/index.ts`。
+## 构建与开发
 
-## 接口（ext-admin 提供）
+在仓库根目录运行：
 
-| 方法 路径 | 作用 |
-|---|---|
-| `GET /api/status` | `{ run: {id, focusRoom?} \| null, extensions: [{name, status}] }` |
-| `GET /api/extensions` | `ExtensionInfo[]`：名称、状态、错误、`configSchema`、当前配置 |
-| `GET /api/config` / `PUT /api/config` | 读 / 校验后写 `config.json`（不含密钥）；校验失败返回 400 `{error}` |
-| `POST /api/restart` | 整体重启 daemon |
-| `POST /api/stop` | 中止当前 Run |
-| `POST /api/compact` | 请求立即压缩 |
-| `GET /api/timeline?limit&room&runId&types&since&until` | 最近的 Timeline 条目（正序）；`types` 逗号分隔 |
-| `GET /api/trace?limit&runId&kinds&since&until` | trace.db 的事件行（正序）；`data` 已解析为对象 |
-| `WS /api/events` | 实时事件流：每帧一个 `SofiaEvent`（不含流式增量） |
+```sh
+pnpm install
+pnpm --filter @sofia/admin-web build
+SOFIA_HOME=~/.sofia-dev pnpm sofia start --terminal
+```
 
-图片的 base64 在所有响应里都被替换为 `{ type: "image", data: "", omitted: <长度> }`。
+打开 [本地管理页](http://127.0.0.1:47820/)。Daemon 通过 `@sofia/admin-web/package.json` 定位包目录，优先提供 `dist/index.html` 和 `dist/assets/`。每次重新构建后，刷新浏览器即可加载新版本。包根目录的 `index.html` 是 Vite 的源码入口，首次通过 Daemon 访问前需要构建。扩展配置的 `staticDir` 可以指向另一份构建产物。静态目录内无对应文件的无扩展名路径返回 `index.html`。
 
-只接受 `Host` 为 `127.0.0.1:<port>` / `localhost:<port>`、且 `Origin`（若有）与之相同的请求。
+开发时保留上述开发数据目录的 Daemon，在另一个终端运行 `pnpm --filter @sofia/admin-web dev`，打开 Vite 输出的本地地址。Vite 将 `/api` 的 HTTP 请求和 WebSocket 连接代理到 `127.0.0.1:47820`，同时转发本地同源请求的 Host 和 Origin。页面默认使用系统主题，也可在侧栏切换。浏览器在本地保存主题和 Timeline 视图偏好。
 
-## 约定
+## 页面
 
-- 来自 Timeline 和事件的内容一律用 `textContent` 写入页面，不拼 HTML。
-- 颜色用 `style.css` 顶部的 CSS 变量，明暗两套都要定义。
+| 页面 | 可用操作 |
+| --- | --- |
+| 概览 | 查看当前 Run、扩展状态和主对话模型。事件流保留最近 500 条，支持按类型或错误筛选、暂停滚动和清屏。顶栏可停止 Run、请求 Compaction 和重启 Daemon。 |
+| Timeline | 按 Run 阅读 Signal、Recall、思考过程、工具调用与结果、Sofia 的回复和 Silence Token。切换到列表可查看单条记录及原始 JSON。支持 Room、条目类型、正文搜索和向前分页，默认隐藏 system 补丁。 |
+| 扩展管理 | 左栏按 Hook、Section 执行顺序列出扩展，可添加、排序和启停。右栏显示选中扩展的运行状态、错误和配置表单。 |
+| 配置中心 | 依次提供供应商设置、模型设置、内核与压缩预算、密钥管理和原始 JSON。与扩展管理共用草稿和保存栏，切换页面后可以继续编辑、放弃修改、仅保存或保存并重启。 |
+| 人设设定 | 分栏编辑和预览当前配置的人设文件，显示字符数和估算 token 数。保存后，人设 Extension 在下个 Run 读取新正文。 |
+| Trace 泳道图 | 从 trace.db 查询最近 10 分钟、1 小时或一个 Run 的事件。六条泳道展示 Queue、Run / Turn、LLM 请求、工具、扩展 hook 和 Delivery。悬停、点击或左右方向键可查看事件详情。 |
 
-## 还可以做的
+在「供应商设置」中添加内置或自定义服务并直接设置其专属 API Key（按供应商 ID 存入 `secrets.json` 的 `providers` 中；内置供应商也会自动检测系统环境变量，自定义供应商可留空以访问本地免鉴权服务）。已被模型或预算引用的供应商会标明用途；移除供应商会一并删除其已存密钥，重命名自定义供应商会同步更新模型引用、压缩预算与已存密钥。
 
-- 扩展表单目前只支持扁平的 `string / number / boolean / enum / string[]` 属性；嵌套对象要在 JSON 编辑框里改。
-- 不能在页面上新增或删除扩展条目、调整顺序（改 JSON）。
-- 泳道图没有缩放与拖动；Turn 只画了结束点。
-- Timeline 没有分页，只取最近 N 条。
+「模型设置」通过 `config.model` 指定主对话模型。模型选择器列出已配置或已存密钥的供应商，并保留当前字段已经使用的供应商。扩展配置定义中标有 `xSofia: "model-ref"` 的字段会自动出现在此页。选「跟随主对话模型」会移除该字段，选「单独指定模型」可设置供应商、模型和思考强度。
+
+「密钥管理」页专门管理扩展读取的命名密钥（存放在 `secrets.json` 的 `secrets` 中，如 `TELEGRAM_BOT_TOKEN`）。页面只列出文件及环境变量中的设置状态，已有值不会回传，保存时只提交新输入的值。新写入文件的权限为 `0600`。更新密钥后重启 Daemon 生效。使用「保存并重启」时，页面在配置写入成功后请求重启，然后轮询状态直到服务恢复或等待超时。
+
+## ext-admin 接口
+
+| 方法与路径 | 请求或响应 |
+| --- | --- |
+| `GET /api/status` | `{ run, extensions }`。空闲时 run 为 null，活动 Run 带 `id` 和可选的 `focusRoom` 对象。扩展摘要只含名称和状态。 |
+| `GET /api/extensions` | `ExtensionInfo[]`，含 `name`、`status` 和可用的 `use`、`error`、`config`、`configSchema`。已停用的扩展也可提供配置定义。 |
+| `GET /api/catalog` | `builtinProviders` 列出内置服务及模型的上下文窗口、最大输出和推理能力。`supportedApis` 和 `officialExtensions` 为 Provider 与扩展选择器提供选项。 |
+| `GET /api/config`、`PUT /api/config` | 读取或写入完整 SofiaConfig。校验失败返回 HTTP 400 和 `{ error }`。 |
+| `GET /api/secrets`、`PUT /api/secrets` | GET 返回 `{ providers: Record<id, { inFile, env? }>, keys: [{ name, inFile, inEnv }] }`。PUT 接受 `{ providers?, renameProvider?, set?, remove? }`，分别管理供应商 API Key 与扩展命名密钥。 |
+| `GET /api/persona`、`PUT /api/persona` | GET 返回 `{ file, exists, content }`。PUT 接受 `{ content }`，返回 `{ ok, file }`。路径相对于当前数据目录。 |
+| `POST /api/stop`、`POST /api/compact`、`POST /api/restart` | 中止当前 Run、请求 Compaction、请求重启 Daemon。成功响应为 `{ ok: true }`。 |
+| `GET /api/timeline` | 支持 `limit`、`room`、`runId`、`types`、`since`、`until` 和 `beforeSeq`。结果按 seq 升序。用已加载的最小 seq 作为排他游标读取更早条目。 |
+| `GET /api/timeline/meta` | `{ rooms, runs }`，runs 以 Run ID 为键，最多返回最近 500 个 Run，可含 Focus Room ID、开始及结束时间和状态。 |
+| `GET /api/trace` | 支持 `limit`、`runId`、`kinds`、`since`、`until`。返回按 seq 升序排列的事件行，含 `run_id`、`turn`、`ext`、`ms` 及已解析的 `data`。 |
+| `WS /api/events` | 每帧一个 SofiaEvent，跳过 message_update 与 tool_execution_update。连接中断后页面自动重连。 |
+
+时间查询使用毫秒时间戳，`types` 和 `kinds` 使用逗号分隔。服务端省略图片的 base64，仅返回图片类型、MIME 和省略长度。所有管理接口仅接受匹配本地地址的 Host，以及与该 Host 匹配的 Origin（如有）。页面通过 React 文本节点渲染外部数据，人设 Markdown 只生成受支持的 React 元素。
+
+## 验证
+
+```sh
+pnpm --filter @sofia/admin-web build
+pnpm test
+pnpm typecheck
+```

@@ -16,6 +16,7 @@ import {
   defineExtension,
   type ExtensionDef,
   type KernelOptions,
+  type ModelRef,
   type RoomRef,
   type SignalInput,
   type SofiaAPI,
@@ -80,6 +81,7 @@ export function setup(
   o: {
     extensions?: (ExtensionDef<any> | { def: ExtensionDef<any>; config?: unknown })[]
     config?: KernelOptions["config"]
+    thinking?: ModelRef["thinking"]
     faux?: RegisterFauxProviderOptions
     home?: string
     dbPath?: string
@@ -88,7 +90,7 @@ export function setup(
   const faux = fauxProvider(o.faux)
   const models = createModels()
   models.setProvider(faux.provider)
-  const runtime = createModelRuntime(models, { main: { model: faux.getModel() } })
+  const runtime = createModelRuntime(models, { model: faux.getModel(), thinking: o.thinking })
   const home = o.home ?? mkdtempSync(join(tmpdir(), "sofia-test-"))
   const kernel = createKernel({
     home,
@@ -112,7 +114,7 @@ export function setup(
       }),
     )
   const of = <T extends SofiaEvent["type"]>(type: T) => events.filter((e): e is Extract<SofiaEvent, { type: T }> => e.type === type)
-  return { kernel, runtime, faux, home, events, of, requests, reply, entries: (types?: string[]) => kernel.timeline.query(types ? { types } : {}) }
+  return { kernel, runtime, models, faux, home, events, of, requests, reply, entries: (types?: string[]) => kernel.timeline.query(types ? { types } : {}) }
 }
 
 /** 一次请求里全部 user 文本 */

@@ -1,64 +1,103 @@
-# apps/desktop
+# Sofia 桌面伴侣
 
-Sofia 的桌面客户端：Electron 瘦客户端，经本地 WebSocket 连接 daemon 里的 `ext-desktop`。客户端不含任何 Agent 逻辑，关掉它不影响 daemon。
+桌面窗口通过本机 WebSocket 连接 daemon 的 `@sofia/ext-desktop`，对应私聊 `desktop:direct:main`。多个窗口共享对话。离开后再打开，窗口会从 Timeline 取回期间收到的回复和留言。
 
+## 启动与开发
+
+在仓库根目录运行，Node.js 版本须为 24 或更新。
+
+```sh
+pnpm install
+pnpm --filter @sofia/desktop start       # 构建并启动 Electron
+pnpm --filter @sofia/desktop build       # 生成 apps/desktop/dist/
+pnpm --filter @sofia/desktop electron    # 打开已构建的窗口
+pnpm --filter @sofia/desktop typecheck
+pnpm --filter @sofia/desktop test
 ```
-pnpm --filter @sofia/desktop start          # 需要 daemon 在运行且启用了 @sofia/ext-desktop
-SOFIA_DESKTOP_URL=ws://127.0.0.1:47999 pnpm --filter @sofia/desktop start   # 连别的端口
+
+聊天需要一个启用了桌面扩展的 daemon。手动测试使用独立的开发数据目录，例如 `SOFIA_HOME=~/.sofia-dev pnpm sofia start --terminal`。开发 daemon 与其他实例同时运行时，给各监听服务分配不同端口。指定桌面端口的例子如下。
+
+```sh
+SOFIA_DESKTOP_URL=ws://127.0.0.1:47999 pnpm --filter @sofia/desktop start
 ```
 
-现状：能聊天（流式显示、粘贴图片、打断），形象是颜文字占位。**Live2D 尚未接入**。
+热更新开发分两个终端运行。将 Vite 打印的完整 HTTP 来源加入开发 daemon 的 `ext-desktop.allowedOrigins`。
 
-## 结构
+```sh
+pnpm --filter @sofia/desktop dev
+SOFIA_DESKTOP_DEV_URL=http://localhost:5173 pnpm --filter @sofia/desktop electron
+```
 
-| 文件 | 职责 |
+窗口右上角可设置连接地址并立即重连。「恢复默认」使用页面的 `?url=` 或 `ws://127.0.0.1:47822`。Electron 将 `SOFIA_DESKTOP_URL` 作为初始地址传入窗口。连接地址、主题与舞台折叠偏好保存在 localStorage。首次打开窄于 600px 的窗口会收起舞台。macOS 关闭窗口后可以从 Dock 唤回，退出应用时保存窗口位置和大小。
+
+Enter 发送，Shift + Enter 换行。可通过选择、粘贴或拖入添加最多 4 张图片。最长边超过 1600px 时会按比例缩放并以质量 0.85 编码为 WebP，必要时回退 JPEG。点击缩略图可放大，Esc 关闭预览。
+
+## 文件布局
+
+| 路径 | 职责 |
 |---|---|
-| `main.cjs` | 主进程，只开窗口。无 preload、无 IPC |
-| `renderer/app.js` | 协议收发、聊天气泡、输入框 |
-| `renderer/avatar.js` | **形象层的接缝**：`window.SofiaAvatar`，接口写在文件头部 |
-| `packages/ext-desktop/src/index.ts` | 服务端（daemon 内） |
+| `main.cjs` | Electron 窗口、位置保存、系统浏览器打开外链、隐藏窗口冒烟检查。渲染器启用沙箱与上下文隔离，使用 WebSocket 通信 |
+| `index.html`、`vite.config.ts` | 严格 CSP 与相对资源路径，可直接用 `file://` 加载构建产物 |
+| `src/App.tsx`、`src/ChatStream.tsx`、`src/Composer.tsx`、`src/styles.css` | React 19 + TypeScript + Tailwind CSS v4 的舞台、聊天、主题、图片预览和输入 |
+| `src/useDesktop.ts`、`src/protocol.ts` | WebSocket 重连、历史分页、消息确认与输入状态 |
+| `src/markdown.tsx`、`src/images.ts` | 将 Markdown 转成 React 元素、安全外链、代码复制与图片处理 |
+| `src/avatar/types.ts`、`src/avatar/placeholder.ts`、`src/avatar/sofia.png` | `SofiaAvatar` 接口与方案 A 手绘立绘。舞台在 `#avatar` 中显示立绘、心情胶囊、说话状态和动作 |
+| `assets/icon.png` | 深靛紫流星 S 图标，供 Electron 窗口、macOS Dock 和网页标签使用 |
+| `packages/ext-desktop/src/index.ts`、`history.ts` | daemon 中的桌面 Channel、形象工具、主动留言和只读历史投影 |
 
-无构建步骤、无框架：改完文件重启客户端即可。
+## WebSocket 协议
 
-## 协议
+每帧是包含 `type` 的 JSON 对象。服务仅绑定 `127.0.0.1`。默认接受 Electron 的 `file://` 和省略 Origin 的本机客户端。网页来源须在 `allowedOrigins` 中完整匹配。字符串 `null` 会被拒绝。
 
-`ws://127.0.0.1:47822`（端口为 ext-desktop 的 `port` 配置），每帧一个 JSON 对象，按 `type` 区分。
+### 窗口发给 daemon
 
-客户端 → daemon
-
-| type | 字段 | 含义 |
+| type | 字段 | 行为 |
 |---|---|---|
-| `hello` | `expressions: string[]`, `motions: string[]` | 连接后发送一次。上报形象支持的表情与动作名；daemon 据此注册 `desktop_expression` / `desktop_motion` 工具与 `channel:desktop` Section，**在下一个 Run 生效**。可重发以更新 |
-| `say` | `text?: string`, `images?: { data: base64, mimeType }[]` | 主人说话。成为 Room `desktop:direct:main` 的一条 Signal（sender 恒为主人、`high` 优先级、不防抖） |
-| `stop` | — | 中止当前 Run |
+| `hello` | `expressions?`、`motions?`（名称数组），`historyLimit?` | 形象挂载后上报能力。服务向该窗口依次发送最新一页 `history` 和当前 `run_state`。重连时重新握手 |
+| `history` | `beforeSeq?`、`limit?` | 正整数游标只取严格早于该 seq 的消息。每页目标气泡数默认 40，可设为 1 到 100。同一 seq 的气泡整组返回，可能超过目标数 |
+| `say` | `text?`、`images?: { data, mimeType }[]`、`clientId?` | 图片 data 为纯 base64。服务接受前 8 张中的合法图片，每张受 `maxImageChars` 限制。有效内容生成 high 优先级的 Owner Signal，所有窗口收到确认 |
+| `stop` | 无 | 清空尚待发送的气泡并中止当前 Run。发送新的 `say` 会保留已排队的气泡 |
 
-daemon → 客户端
+### daemon 发给窗口
 
-| type | 字段 | 含义 |
+| type | 字段 | 行为 |
 |---|---|---|
-| `reply_delta` | `text` | 回复的流式增量，累加显示 |
-| `reply_end` | `text` | 这条回复的完整文本，**以它为准**替换已累加的内容 |
-| `expression` | `name` | 她调用了 `desktop_expression` |
-| `motion` | `name` | 她调用了 `desktop_motion` |
-| `error` | `message` | 这个 Run 失败了；或客户端发了无法识别的帧 |
+| `history` | `items`、`hasMore`、`reset` | 仅发给请求窗口。无游标时重置列表，带游标时向上补页并保持阅读位置 |
+| `user_message` | `item`、`clientId?` | 广播 Owner 的消息。实时 item 的 seq 为 0，id 与 Signal 一致。发送窗口凭 clientId 确认已就地显示的气泡 |
+| `run_state` | `status`（`idle`、`thinking` 或 `speaking`）、`silenced?` | `thinking` 显示思考提示，`speaking` 显示「正在输入…」。桌面 Run 结束且已排队的气泡发完后回到 `idle`。成功消费 Owner 的消息且整轮没有发言时附带 `silenced`，静默提示约 5 秒 |
+| `reply_end` | `text`、`at`、`proactive?` | 每帧显示一个完整气泡。主动留言带 `proactive: true`。旧帧缺少时间戳时取窗口收到消息的时间 |
+| `expression`、`motion` | `name` | 交给形象接口处理 |
+| `error` | `message` | 显示行内错误提示。输入状态由 `run_state` 更新 |
 
-客户端必须处理的情况：
+`history.items` 与 `user_message.item` 的字段为 `{ seq, id, role: "me" | "her", text, images?, at }`。时间为 Unix 毫秒。除握手、分页和单个请求错误外，实时消息广播给所有连接窗口。
 
-- **有 `reply_delta` 但没有 `reply_end`**：Run 被打断或中途出错。那半截话不进入她的上下文，客户端应丢弃（`app.js` 的 `endStream()`）。
-- **没有任何 `reply_delta` 也没有 `reply_end`**：她选择不说话（Silence Token）。
-- **一个 Run 里多条回复**：她调用工具前后各说一句时，会有多组 `reply_delta…reply_end`。
-- **断线**：自动重连并重发 `hello`。断开期间的回复不补发。
-- 多个客户端可同时连接，都会收到广播；表情/动作以最近一次 `hello` 为准，全部断开后工具注销。
+### 回复与留言
 
-只监听 `127.0.0.1`。默认接受 Electron 的 `file://` 来源和省略 Origin 的本地客户端。网页开发服务器需将完整的 HTTP(S) 来源加入 ext-desktop 的 `allowedOrigins`。来源为 `null` 的页面会被拒绝。
+桌面是 Focus Room 时，Sofia 可在普通回复中用空行（仅含空白字符的独立行）来另起一个气泡。普通单换行，以及 Markdown 代码围栏（反引号或波浪号）内的空行都保留原样。扩展为每条 assistant 消息分别解析文字增量，读到空行末尾的换行符就将前一段加入发送队列，`deliver` 时收尾。没有空行的回复形成一个气泡。
 
-## 接入 Live2D（下一步）
+第一个气泡立即发送，后续气泡按顺序出现。`ext-desktop` 配置中的 `pacing` 默认启用（`enabled: true`）。每次间隔取 `baseMs + perCharMs × 下一条正文长度`，以 `maxMs` 为上限，再随机浮动 ±15%。三个默认值依次为 100、12、500 毫秒。关闭 `pacing.enabled` 或没有在线窗口时跳过等待。
 
-只需替换 `renderer/avatar.js`，保持 `window.SofiaAvatar` 接口不变：
+扩展启动即注册 `desktop_send({ messages: string[] })` 与 `channel:desktop`。每个数组元素是一条独立留言。例如 `desktop_send({ messages: ["到家了。", "你呢？"] })` 依次发送两个气泡。工具去掉各项首尾空白，跳过空项，整组为空或超过 10 条时报错。成功结果的 `details` 为 `{ room, messages: [{ text, at }, …] }`。离线时仍将留言记入 Timeline，窗口下次打开即可看到。
 
-1. 在 `mount(el)` 里加载模型（如 pixi-live2d-display + Cubism Core；`mount` 可以返回 Promise）。
-2. 用模型自带的表情名、动作组名填充 `expressions` / `motions`——它们会原样成为模型可选的工具参数，名字要让人看得懂（`smile` 好过 `exp_03`）。
-3. `setSpeaking(on)` 驱动口型；想要精确口型同步需要 TTS，协议里目前没有音频。
-4. 放宽 `index.html` 的 CSP（WebGL、模型文件），模型素材放在 `renderer/` 下。
+### 形象工具与历史
 
-其他未做：透明无边框的桌宠窗口与拖动、托盘图标、开机自启、打包分发（electron-builder）、历史消息（客户端重开后是空的；需要的话给 ext-desktop 加一个从 Timeline 取最近消息的帧）。
+`desktop_expression` 与 `desktop_motion` 的可选名称以最近一次 hello 为准。最后一个窗口断开时撤销这两个工具，桌面留言说明继续有效。工具与 Section 的变化在下一次 Run 生效。
+
+历史直接从 Timeline 投影。扩展只读打开 `timeline.db`，按 seq 倒序扫描，以气泡数为分页目标，再按 seq 升序返回。同一条记录展开的气泡保留原顺序，共用 seq，各有稳定的 id。窗口按 id 去重，使用最早的 seq 作为下一页的 `beforeSeq`。即使一条记录的气泡跨过分页边界，仍会整组出现在同一页。
+
+发送途中重连时，首屏先补上已经弹出的气泡，包括仍在生成的回复或仍在执行的留言工具发出的部分。待发气泡随后按节奏到达。`stop` 清除待发队列；如果该条 assistant 回复已完整写入 Timeline，此后重新读取历史仍会按原文拆条。
+
+- Owner 的消息取自桌面 Room 中来源为 room 的 Signal，保留文字与图片。
+- Sofia 的常规回复取自桌面 Room 的 assistant 正文，包括由后台心跳引出的可见问候。历史与实时回复使用同一套分隔规则。过滤思考、工具调用、纯空白、整条 Silence Token 及出错或中止的回复。
+- 主动留言取自成功的 `desktop_send` 工具结果，按 `details.messages` 的数组顺序显示每条正文和时间。发起留言的 Run 可以关注其他 Room。
+- 内部心跳 Signal、Recall、系统补丁、Notice、压缩记录及其他工具结果不进入聊天。后台心跳选择静默时，窗口不会显示「她听到了」提示。
+
+## 接入 Live2D
+
+实现 `src/avatar/types.ts` 的 `SofiaAvatar` 接口，在 `src/avatar/placeholder.ts` 导出该实例。可以在 `mount(container)` 中异步加载本地模型，挂载画布并填好 `expressions`、`motions`。挂载结束后窗口用这两组名称发送 hello。用 `setExpression` 和 `playMotion` 驱动模型，`setSpeaking` 接收 `run_state` 是否为 `speaking`，`unmount` 释放画布和模型资源。DevTools 中可用 `window.SofiaAvatar` 检查形象接口。
+
+构建后可用隐藏窗口检查页面和形象挂载。指定独立开发 daemon 的 `SOFIA_DESKTOP_URL` 还可验证连接，输出中 `connected` 表示实际握手情况。
+
+```sh
+SOFIA_DESKTOP_SMOKE=1 SOFIA_DESKTOP_SMOKE_MS=2500 pnpm --filter @sofia/desktop electron
+```

@@ -6,7 +6,7 @@ A long-lived personal companion agent: one persona that lives across many chat s
 
 **Owner**:
 The one person the companion belongs to. Each Channel decides whether a given sender is the Owner.
-_Avoid_: Master, admin, user
+_Avoid_: Master, 主人, admin, user
 
 **Contact**:
 Anyone other than the Owner whom the companion talks with, identified per Channel (no cross-Channel merging).
@@ -81,7 +81,3 @@ _Avoid_: NO_REPLY flag, skip
 **Extension**:
 The single plug-in unit of Sofia; Channels, persona, memory, compaction and tooling are all Extensions.
 _Avoid_: Plugin, module, addon
-
-**Model Role**:
-A named purpose (e.g. `main`, `cheap`) bound in configuration to a concrete model on a concrete provider.
-_Avoid_: Model alias, tier

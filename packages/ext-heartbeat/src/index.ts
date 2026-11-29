@@ -1,15 +1,15 @@
 /**
- * ext-heartbeat：按 cron 与"主人太久没出现"产生 internal Signal（docs/architecture.md §10.6）。
+ * ext-heartbeat：按 cron 与"Owner 太久没出现"产生 internal Signal（docs/architecture.md §10.6）。
  * 要不要真的开口由她自己决定——提示语里给了 Silence Token 这条退路。
  */
 import { defineExtension, formatTime, type RoomRef, type Signal } from "@sofia/core"
 
 export interface HeartbeatConfig {
-  /** 距主人上次说话超过这么多小时就提醒一次；之后每隔同样时长再提醒。不填则不做空闲提醒 */
+  /** 距 Owner 上次说话超过这么多小时就提醒一次；之后每隔同样时长再提醒。不填则不做空闲提醒 */
   idleHours?: number
   /** 5 段 cron 表达式（分 时 日 月 周），本地时区 */
   cron?: string[]
-  /** "owner"（默认）：目标为主人最近活跃的私聊 Room；"none"：无目标，不自动投递 */
+  /** "owner"（默认）：目标为 Owner 最近活跃的私聊 Room；"none"：无目标，不自动投递 */
   target?: "owner" | "none"
 }
 
@@ -59,9 +59,9 @@ export default defineExtension<HeartbeatConfig>({
   configSchema: {
     type: "object",
     properties: {
-      idleHours: { type: "number", description: "主人超过多少小时没说话就提醒她一次" },
+      idleHours: { type: "number", description: "Owner 超过多少小时没说话就提醒她一次" },
       cron: { type: "array", items: { type: "string" }, description: "定时提醒（5 段 cron，本地时区）" },
-      target: { type: "string", enum: ["owner", "none"], description: "owner：主人最近活跃的私聊；none：无目标" },
+      target: { type: "string", enum: ["owner", "none"], description: "owner：Owner 最近活跃的私聊；none：无目标" },
     },
   },
   setup(sofia) {
@@ -80,14 +80,14 @@ export default defineExtension<HeartbeatConfig>({
     let startedAt = Date.now()
     let timer: ReturnType<typeof setTimeout> | undefined
 
-    // 主人说话即刷新空闲计时
+    // Owner 说话即刷新空闲计时
     sofia.on("signal", (signal) => {
       if (isOwner(signal)) lastOwnerAt = Math.max(lastOwnerAt ?? 0, signal.at)
     })
 
     const recentSignals = () => sofia.timeline.query({ types: ["signal"], limit: 200 }).map((e) => e.data as Signal).reverse()
 
-    /** 主人最近活跃的私聊 Room。 */
+    /** Owner 最近活跃的私聊 Room。 */
     const ownerRoom = (): RoomRef | undefined => {
       if (config.target === "none") return undefined
       for (const s of recentSignals()) {
@@ -99,12 +99,12 @@ export default defineExtension<HeartbeatConfig>({
     const fire = (now: number) => {
       lastFireAt = now
       const hours = lastOwnerAt === undefined ? undefined : Math.floor((now - lastOwnerAt) / HOUR)
-      const idle = hours === undefined ? "你还没有和主人说过话。" : hours >= 1 ? `你已经 ${hours} 小时没和主人说话了。` : ""
+      const idle = hours === undefined ? "你还没有和 Owner 说过话。" : hours >= 1 ? `你已经 ${hours} 小时没和 Owner 说话了。` : ""
       const room = ownerRoom()
       sofia.signal({
         source: { kind: "internal", from: sofia.name, ...(room ? { room } : {}) },
         priority: "low",
-        content: [{ type: "text", text: `现在是 ${formatTime(now)}，${idle}可以考虑主动问候；如果不想打扰，只回复 [[NO_REPLY]]。` }],
+        content: [{ type: "text", text: `现在是 ${formatTime(now)}，${idle}如果顺着最近聊过的事真有话想说、或冒出想分享的念头，可以自然开口；刚聊完不久或没什么特别想说的，就只回复 [[NO_REPLY]]，不必为了打卡而问候。` }],
       })
     }
 

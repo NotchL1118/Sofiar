@@ -1,0 +1,161 @@
+export interface ChatImage {
+  data: string
+  mimeType: string
+}
+
+export interface ChatItem {
+  seq: number
+  id: string
+  role: "me" | "her"
+  text: string
+  images?: ChatImage[]
+  at: number
+}
+
+export type RunStatus = "idle" | "thinking" | "speaking"
+
+export type ServerFrame =
+  | { type: "history"; items: ChatItem[]; hasMore: boolean; reset: boolean }
+  | { type: "user_message"; item: ChatItem; clientId?: string }
+  | { type: "run_state"; status: RunStatus; silenced?: boolean }
+  | { type: "reply_end"; text: string; at: number; proactive?: boolean }
+  | { type: "expression" | "motion"; name: string }
+  | { type: "error"; message: string }
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+}
+
+function isImage(value: unknown): value is ChatImage {
+  return isRecord(value) && typeof value.data === "string" && typeof value.mimeType === "string"
+    && /^image\/[a-z\d.+-]+$/i.test(value.mimeType)
+}
+
+// The protocol uses epoch milliseconds. Intl and toISOString need a representable JS Date.
+function isTimestamp(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && Math.abs(value) <= 8_640_000_000_000_000
+}
+
+function isItem(value: unknown): value is ChatItem {
+  return isRecord(value) && typeof value.id === "string" && typeof value.text === "string"
+    && (value.role === "me" || value.role === "her") && isTimestamp(value.at)
+    && typeof value.seq === "number" && Number.isSafeInteger(value.seq) && value.seq >= 0
+    && (value.images === undefined || (Array.isArray(value.images) && value.images.every(isImage)))
+}
+
+/** Decode only protocol fields used by the renderer, including legacy untimestamped replies. */
+export function parseServerFrame(raw: unknown): ServerFrame | null {
+  let frame = raw
+  if (typeof raw === "string") {
+    try { frame = JSON.parse(raw) } catch { return null }
+  }
+  if (!isRecord(frame)) return null
+  const { type, text, status } = frame
+  switch (type) {
+    case "history":
+      return Array.isArray(frame.items) && frame.items.every(isItem)
+        && typeof frame.hasMore === "boolean" && typeof frame.reset === "boolean"
+        ? { type, items: frame.items, hasMore: frame.hasMore, reset: frame.reset } : null
+    case "user_message":
+      return isItem(frame.item) && frame.item.role === "me"
+        ? { type, item: frame.item, clientId: typeof frame.clientId === "string" ? frame.clientId : undefined } : null
+    case "run_state":
+      return status === "idle" || status === "thinking" || status === "speaking"
+        ? { type, status, silenced: frame.silenced === true } : null
+    case "reply_end":
+      return typeof text === "string" ? {
+        type, text, at: isTimestamp(frame.at) ? frame.at : Date.now(),
+        proactive: frame.proactive === true,
+      } : null
+    case "expression":
+    case "motion":
+      return typeof frame.name === "string" ? { type, name: frame.name } : null
+    case "error":
+      return typeof frame.message === "string" ? { type, message: frame.message } : null
+    default:
+      return null
+  }
+}
+
+export interface ChatState {
+  items: ChatItem[]
+  hasMore: boolean
+  runState: RunStatus
+  silenced: boolean
+  error: string | null
+  noticeRevision: number
+  replyCount: number
+}
+
+export const initialChatState: ChatState = {
+  items: [], hasMore: false, runState: "idle", silenced: false, error: null,
+  noticeRevision: 0, replyCount: 0,
+}
+
+type ChatAction =
+  | ServerFrame
+  | { type: "optimistic"; clientId: string; text: string; images?: ChatImage[]; at: number }
+  | { type: "disconnect" | "clear_notice" | "reset" }
+  | { type: "localError"; message: string }
+
+const pendingId = (clientId: string) => `pending:${clientId}`
+
+function mergeHistory(page: ChatItem[], current: ChatItem[]): ChatItem[] {
+  const ids = new Set<string>()
+  const unique = [...page, ...current].filter(item => {
+    if (ids.has(item.id)) return false
+    ids.add(item.id)
+    return true
+  })
+  // Stable sorting keeps bubbles from one Timeline entry in their server-provided order.
+  return unique.sort((a, b) => (a.seq || Number.MAX_VALUE) - (b.seq || Number.MAX_VALUE))
+}
+
+export function chatReducer(state: ChatState, action: ChatAction): ChatState {
+  switch (action.type) {
+    case "reset":
+      return initialChatState
+    case "history":
+      // A fresh snapshot has the durable IDs for live replies, which have no seq on the wire.
+      return { ...state, items: mergeHistory(action.items, action.reset ? [] : state.items), hasMore: action.hasMore }
+    case "optimistic": {
+      const item: ChatItem = {
+        seq: 0, id: pendingId(action.clientId), role: "me", text: action.text, at: action.at, images: action.images,
+      }
+      return { ...state, items: [...state.items, item], silenced: false, error: null }
+    }
+    case "user_message": {
+      const id = action.item.id
+      const pending = action.clientId === undefined ? undefined : pendingId(action.clientId)
+      if (state.items.some(item => item.id === id)) {
+        return pending ? { ...state, items: state.items.filter(item => item.id !== pending) } : state
+      }
+      const items = state.items.some(item => item.id === pending)
+        ? state.items.map(item => item.id === pending ? action.item : item)
+        : [...state.items, action.item]
+      return { ...state, items, silenced: false }
+    }
+    case "run_state": {
+      const silenced = action.status === "idle" && action.silenced === true
+      return {
+        ...state, runState: action.status, silenced,
+        noticeRevision: silenced ? state.noticeRevision + 1 : state.noticeRevision,
+      }
+    }
+    case "reply_end": {
+      const replyCount = state.replyCount + 1
+      const item: ChatItem = { seq: 0, id: `reply:${replyCount}`, role: "her", text: action.text, at: action.at }
+      return { ...state, replyCount, items: [...state.items, item], silenced: false }
+    }
+    case "disconnect":
+      return { ...state, runState: "idle", silenced: false }
+    case "error":
+    case "localError":
+      return { ...state, silenced: false, error: action.message, noticeRevision: state.noticeRevision + 1 }
+    case "clear_notice":
+      return { ...state, silenced: false, error: null }
+    case "expression":
+    case "motion":
+      return state
+  }
+}

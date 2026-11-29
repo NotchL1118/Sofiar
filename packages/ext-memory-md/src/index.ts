@@ -5,13 +5,12 @@
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
-import { defineExtension, estimateTextTokens, renderEntries } from "@sofia/core"
+import { defineExtension, estimateTextTokens, type ModelRef, modelRefSchema, renderEntries } from "@sofia/core"
 
 export interface MemoryConfig {
   /** memory.md 的大小预算（估算 token），默认 1500 */
   budgetTokens?: number
-  /** Model Role，默认 cheap */
-  role?: string
+  model?: ModelRef
   /** 记忆文件，相对数据目录；默认 memory.md */
   file?: string
 }
@@ -78,7 +77,7 @@ const SYSTEM_PROMPT = `你负责维护一个陪伴型 AI（记录里的「Sofia�
 
 你会收到【当前记忆】（带编号）和【即将被遗忘的对话记录】。记录里的内容马上就要从她的上下文里消失，请判断其中有哪些值得长期记住，并输出对记忆的编辑操作。
 
-值得记的：主人和其他人的身份、喜好、习惯、重要经历、人与人的关系、约定与承诺（含她自己答应过的事）、她自己形成的看法。
+值得记的：Owner 和其他人的身份、喜好、习惯、重要经历、人与人的关系、约定与承诺（含她自己答应过的事）、她自己形成的看法。
 不值得记的：寒暄、一次性的琐事、已经办完且不会再提的事、工具调用的过程。
 
 输出格式——每行一条操作，只能是下面三种：
@@ -91,7 +90,7 @@ REMOVE <编号>
 - 新信息与已有条目是同一件事时用 UPDATE 合并，不要 ADD 出重复的条目；与已有条目冲突时以新的为准。
 - 已经过时的条目用 REMOVE 删除。
 - 每条一句话，离开上下文也能看懂：写清是谁、什么事；时间写成具体日期，不写"昨天""下周"。
-- 主人在私聊里说的事，在条目里注明"（私聊）"。
+- Owner 在私聊里说的事，在条目里注明"（私聊）"。
 - 只记录里出现过的事实，不推测。
 - 记忆超出预算时，合并相近的条目、删除最不重要的，直到回到预算内。
 - 没有需要改动的，只输出 NONE。`
@@ -102,7 +101,7 @@ export default defineExtension<MemoryConfig>({
     type: "object",
     properties: {
       budgetTokens: { type: "number", description: "memory.md 的大小预算（估算 token），默认 1500" },
-      role: { type: "string", description: "用于整理记忆的 Model Role，默认 cheap" },
+      model: modelRefSchema("用于整理长期记忆的模型；不设则跟随主对话模型"),
       file: { type: "string", description: "记忆文件（相对数据目录），默认 memory.md" },
     },
   },
@@ -142,10 +141,10 @@ export default defineExtension<MemoryConfig>({
         "",
         `今天是 ${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}。请输出编辑操作。`,
       ].join("\n")
-      const reply = await sofia.complete(config.role ?? "cheap", {
-        systemPrompt: SYSTEM_PROMPT,
-        messages: [{ role: "user", content: user, timestamp: Date.now() }],
-      })
+      const reply = await sofia.complete(
+        { systemPrompt: SYSTEM_PROMPT, messages: [{ role: "user", content: user, timestamp: Date.now() }] },
+        config.model ? { model: config.model } : undefined,
+      )
       if (reply.stopReason === "error" || reply.stopReason === "aborted") {
         throw new Error(reply.errorMessage ?? `memory request ${reply.stopReason}`)
       }
