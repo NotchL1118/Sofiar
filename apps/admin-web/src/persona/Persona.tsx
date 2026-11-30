@@ -1,4 +1,4 @@
-import { SegmentedControl } from "../ui/controls"
+import { SegmentedControl } from "@sofia/panel/react"
 import { useEffect, useMemo, useState } from "react"
 import { Check, Columns2, Eye, FileText, Pencil, RotateCcw, Save } from "lucide-react"
 import { api, write } from "../api"

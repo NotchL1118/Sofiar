@@ -315,9 +315,13 @@ export interface KernelConfig {
   retry: { maxRetries: number; baseDelayMs: number }
 }
 
+/** 由读取方通过声明合并定义投递内容。 */
+export interface Contributions {}
+
 /** 进程内管理接口，由 daemon 提供。 */
 export interface HostAPI {
   extensions(): ExtensionInfo[]
+  contributions<K extends keyof Contributions>(kind: K): { ext: string; value: Contributions[K] }[]
   readConfig(): SofiaConfig
   writeConfig(c: SofiaConfig): void
   restart(): void
@@ -337,6 +341,7 @@ export interface SofiaAPI<Config = unknown> {
   on<E extends HookName>(event: E, handler: HookHandler<E>): () => void
   readonly events: { subscribe(fn: (e: SofiaEvent) => void): () => void }
 
+  contribute<K extends keyof Contributions>(kind: K, value: Contributions[K]): void
   registerChannel(def: ChannelDef): void
   /** 返回的 name 为加了 `{扩展名}_` 前缀的全名 */
   registerTool(tool: AgentTool<any>): { name: string; unregister(): void }

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { DatabaseSync } from "node:sqlite"
 import type { SofiaEvent } from "@sofia/core"
-import { expect, it } from "vitest"
+import { assert, expect, it } from "vitest"
 import { fakeChannel, room, say, setup } from "../../core/test/harness.ts"
 import usage, { queryUsage } from "../src/index.ts"
 
@@ -53,10 +53,10 @@ test("missing usage.db returns an empty report without touching historical data"
   writeFileSync(join(home, "trace.db"), "unrelated")
   writeFileSync(join(home, "timeline.db"), "unrelated")
   expect(queryUsage(home)).toEqual({
-    enabled: false, hasDb: false, range: "7d",
+    hasDb: false, range: "7d",
     summary: { ...zero, unpriced: 0 }, series: [], byModel: [], bySource: [],
   })
-  expect(queryUsage(home, { range: "today", enabled: true })).toMatchObject({ enabled: true, range: "today", hasDb: false })
+  expect(queryUsage(home, { range: "today" })).toMatchObject({ range: "today", hasDb: false })
   expect(existsSync(join(home, "usage.db"))).toBe(false)
 })
 
@@ -70,7 +70,7 @@ test("records a main Turn and an Extension complete with the pricing of their re
 
   app.request("2025-10-01T00:00:00Z") // subscription ended with shutdown
   const report = queryUsage(home, { range: "all" })
-  expect(report).toMatchObject({ hasDb: true, enabled: false, summary: { requests: 2, failed: 0, unpriced: 1 } })
+  expect(report).toMatchObject({ hasDb: true, summary: { requests: 2, failed: 0, unpriced: 1 } })
   const db = new DatabaseSync(join(home, "usage.db"), { readOnly: true })
   try {
     const rows = db.prepare("SELECT * FROM llm_usage ORDER BY seq").all()
@@ -195,4 +195,22 @@ test("logs one error per consecutive write failure and resumes recording after r
   } finally {
     db.close()
   }
+})
+
+test("Panel report validates its range and applies inclusive bounds and the browser timezone", async ({ app }) => {
+  const panel = app.kernel.contributions("panel").find(({ ext }) => ext === "usage")
+  const handler = panel?.value.routes?.["GET /report"]
+  assert(handler, "usage contributes GET /report")
+  const report = async (search = "") => handler({ method: "GET", path: "/report", query: new URLSearchParams(search), body: undefined })
+  expect(await report()).toMatchObject({ range: "7d", hasDb: true, summary: { requests: 0 } })
+  await expect(report("range=unknown")).rejects.toMatchObject({ status: 400, message: "range must be today, 7d, 30d or all" })
+
+  const midnight = Date.UTC(2026, 3, 11, 16)
+  for (const at of [midnight - 1, midnight, midnight + 1]) {
+    app.request(new Date(at).toISOString(), { model: "test", tokens: 30, cost: 0.25 })
+  }
+  expect(await report(`range=all&tzOffsetMin=-480&since=${midnight}&until=${midnight}`)).toMatchObject({
+    range: "all", summary: { requests: 1, totalTokens: 30, costUsd: 0.25 },
+    series: [{ label: "04-12", requests: 1 }], byModel: [{ model: "test", requests: 1 }], bySource: [{ source: "main" }],
+  })
 })

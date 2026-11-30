@@ -12,10 +12,10 @@
     "@earendil-works/pi-ai": "~1.5.2",
     "@sofia/core": "workspace:*",
     "@sofia/admin-web": "workspace:*",
-    "@sofia/ext-usage": "workspace:*",
     "ws": "^8.18.0"
   },
   "devDependencies": {
+    "@sofia/panel": "workspace:*",
     "@types/ws": "^8.5.13"
   }
 }

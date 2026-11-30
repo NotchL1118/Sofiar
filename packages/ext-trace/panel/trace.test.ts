@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest"
-import { buildTrajectory, groupRunsByDay, recentRuns, type TraceRow } from "../src/trace/trajectory"
+import { buildTrajectory, groupRunsByDay, recentRuns, type TraceRow } from "./trajectory"
 
 function row(seq: number, kind: string, partial: Partial<TraceRow> = {}): TraceRow {
   return {

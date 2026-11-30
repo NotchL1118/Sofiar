@@ -25,6 +25,7 @@ import { type LoadedContext, messageToEntry, Timeline } from "./timeline.ts"
 import {
   type ChannelDef,
   type CompactionReason,
+  type Contributions,
   EXTENSION_NAME_RE,
   type ExtensionDef,
   type ExtensionInfo,
@@ -149,7 +150,8 @@ export class Kernel {
   private readonly channels = new Map<string, ChannelDef>()
   private readonly tools = new Map<string, ToolReg>()
   private readonly sections: SectionReg[] = []
-  private readonly extensions: ExtensionInfo[] = []
+  private readonly extensions: { info: ExtensionInfo; values: Partial<Contributions> }[] = []
+  private contributionsSealed = false
   private regSeq = 0
 
   private run: ActiveRun | undefined
@@ -270,6 +272,7 @@ export class Kernel {
     }
 
     for (const [index, ext] of (this.options.extensions ?? []).entries()) await this.setupExtension(index, ext)
+    this.contributionsSealed = true
 
     const ctx = this.timeline.loadContext()
     if (ctx.missingCheckpoint) {
@@ -851,7 +854,12 @@ export class Kernel {
   // ═══════════════════════════ Extension（§8） ═══════════════════════════
 
   extensionInfos(): ExtensionInfo[] {
-    return this.extensions.map((e) => ({ ...e }))
+    return this.extensions.map(({ info }) => ({ ...info }))
+  }
+
+  contributions<K extends keyof Contributions>(kind: K): { ext: string; value: Contributions[K] }[] {
+    return this.extensions.flatMap(({ info, values }) =>
+      info.status === "loaded" && Object.hasOwn(values, kind) ? [{ ext: info.name, value: values[kind] as Contributions[K] }] : [])
   }
 
   private async setupExtension(order: number, ext: { def: ExtensionDef<any>; config?: unknown; use?: string }): Promise<void> {
@@ -863,26 +871,27 @@ export class Kernel {
       ...(ext.def?.configSchema ? { configSchema: ext.def.configSchema } : {}),
       config: ext.config,
     }
-    this.extensions.push(info)
+    const values: Partial<Contributions> = Object.create(null)
+    this.extensions.push({ info, values })
     const reject = (error: string) => {
       info.status = "error"
       info.error = error
       this.emit({ type: "ext_error", ext: info.name, error })
     }
     if (typeof name !== "string" || !EXTENSION_NAME_RE.test(name)) return reject(`invalid extension name: ${String(name)}`)
-    if (this.extensions.some((e) => e !== info && e.name === name && e.status === "loaded")) {
+    if (this.extensions.some(({ info: e }) => e !== info && e.name === name && e.status === "loaded")) {
       return reject(`duplicate extension name: ${name}`)
     }
     const problems = validateExtensionConfig(ext.def.configSchema, ext.config)
     if (problems.length > 0) return reject(`invalid config: ${problems.join("; ")}`)
     try {
-      await ext.def.setup(this.createApi(name, order, ext.config ?? (ext.def.configSchema ? {} : undefined)))
+      await ext.def.setup(this.createApi(name, order, ext.config ?? (ext.def.configSchema ? {} : undefined), values))
     } catch (e) {
       reject(toError(e).message)
     }
   }
 
-  private createApi(name: string, order: number, config: unknown): SofiaAPI<any> {
+  private createApi(name: string, order: number, config: unknown, values: Partial<Contributions>): SofiaAPI<any> {
     const dataDir = join(this.options.home, "ext", name)
     const kernel = this
     const log = (level: LogLevel) => (message: string, data?: unknown) =>
@@ -890,6 +899,7 @@ export class Kernel {
     const logger: Logger = { debug: log("debug"), info: log("info"), warn: log("warn"), error: log("error") }
     const host: HostAPI = this.options.host ?? {
       extensions: () => this.extensionInfos(),
+      contributions: (kind) => this.contributions(kind),
       readConfig: () => {
         throw new Error("host.readConfig is provided by the daemon")
       },
@@ -914,6 +924,13 @@ export class Kernel {
       on: (event, handler) => this.hooks.on(name, order, event, handler),
       events: { subscribe: (fn: (e: SofiaEvent) => void) => this.events.subscribe(fn) },
 
+      contribute: (kind, value) => {
+        if (this.contributionsSealed) {
+          this.emit({ type: "ext_error", ext: name, error: "contribute is only available during setup" })
+          return
+        }
+        values[kind] = value
+      },
       registerChannel: (def) => {
         if (this.channels.has(name)) this.emit({ type: "ext_error", ext: name, error: "channel already registered; replacing" })
         this.channels.set(name, def)

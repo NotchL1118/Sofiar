@@ -1,7 +1,6 @@
 import { useId, useRef, useState } from "react"
 import * as Popover from "@radix-ui/react-popover"
 import { Check, ChevronsUpDown, Search } from "lucide-react"
-import type { Model } from "../config/model"
 import { Input } from "./controls"
 
 interface Choice { id: string; name?: string; contextWindow?: number; reasoning?: boolean }
@@ -31,7 +30,7 @@ export function Combobox({ label, value, items, onChange, placeholder, custom = 
   }
   return <Popover.Root open={open} onOpenChange={next => { setOpen(next); setQuery(""); setActive(0) }}>
     <Popover.Trigger className="ui-trigger" aria-label={label}>
-      <span className="truncate">{value || placeholder}</span><Badges item={items.find(item => item.id === value)} /><ChevronsUpDown size={15} className="ml-auto shrink-0" />
+      <span>{value || placeholder}</span><Badges item={items.find(item => item.id === value)} /><ChevronsUpDown size={15} className="ui-trailing" />
     </Popover.Trigger>
     <Popover.Portal><Popover.Content className="ui-menu ui-picker" sideOffset={5} collisionPadding={10}
       onOpenAutoFocus={e => { e.preventDefault(); search.current?.focus() }}>
@@ -45,13 +44,13 @@ export function Combobox({ label, value, items, onChange, placeholder, custom = 
       <div id={list} role="listbox" aria-label={label} className="ui-results">{choices.map((item, i) =>
         <button key={item.id} type="button" id={list + "-" + i} role="option" aria-selected={value === item.id} data-active={i === active} tabIndex={-1}
           className="ui-option" onMouseMove={() => setActive(i)} onClick={() => choose(item.id)}>
-          <span className="min-w-0 grow"><strong>{item.id}</strong>{item.name && item.id !== item.name && <small>{item.name}</small>}</span>
+          <span className="ui-option-grow"><strong>{item.id}</strong>{item.name && item.id !== item.name && <small>{item.name}</small>}</span>
           <Badges item={item} />{value === item.id && <Check size={15} />}
         </button>)}{!choices.length && <p className="empty-state">没有匹配项</p>}</div>
     </Popover.Content></Popover.Portal>
   </Popover.Root>
 }
 
-export function ModelPicker({ value, models, onChange }: { value: string; models: Model[]; onChange: (id: string) => void }) {
+export function ModelPicker({ value, models, onChange }: { value: string; models: Choice[]; onChange: (id: string) => void }) {
   return <Combobox label="模型" placeholder="搜索或输入模型 ID" value={value} items={models} onChange={onChange} />
 }

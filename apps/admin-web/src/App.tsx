@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useLayoutEffect, useState } from "react"
-import { AlignEndHorizontal, BarChart3, Boxes, Check, ChevronRight, CircleAlert, Cpu, FilePenLine, History, Layers3, LayoutDashboard, LoaderCircle, Menu, Monitor, Moon, RotateCw, SlidersHorizontal, Square, Sun, X } from "lucide-react"
-import { Dialog, SegmentedControl } from "./ui/controls"
+import { Boxes, Check, ChevronRight, CircleAlert, Cpu, FilePenLine, History, Layers3, LayoutDashboard, LoaderCircle, Menu, Monitor, Moon, RotateCw, SlidersHorizontal, Square, Sun, X } from "lucide-react"
+import { Dialog, SegmentedControl } from "@sofia/panel/react"
+import { DynamicIcon, dynamicIconImports, type IconName } from "lucide-react/dynamic"
 import { version } from "../package.json"
 import { api } from "./api"
 import { useAdmin } from "./useAdmin"
 import { Overview } from "./Overview"
+import PanelHost from "./PanelHost"
 import Timeline from "./timeline/Timeline"
 import ConfigCenter from "./config/ConfigCenter"
 import Persona from "./persona/Persona"
-import Trace from "./trace/Trace"
-import Usage from "./usage/Usage"
 
 const navigation = [
   { id: "overview", label: "概览", icon: LayoutDashboard },
@@ -17,16 +17,15 @@ const navigation = [
   { id: "config", label: "配置中心", icon: SlidersHorizontal },
   { id: "persona", label: "人设设定", icon: FilePenLine },
   { id: "timeline", label: "Timeline", icon: History },
-  { id: "trace", label: "Trace 轨迹", icon: AlignEndHorizontal },
-  { id: "usage", label: "用量统计", icon: BarChart3 },
 ] as const
-type Page = typeof navigation[number]["id"]
-function parseHash(): { page: Page; traceRunId?: string } {
-  const raw = location.hash.slice(2)
-  const [path, qs] = raw.split("?", 2)
-  const page = navigation.find(({ id }) => id === path)?.id ?? "overview"
-  const traceRunId = page === "trace" && qs ? new URLSearchParams(qs).get("run") ?? undefined : undefined
-  return { page, traceRunId }
+type Page = typeof navigation[number]["id"] | `p/${string}`
+function parseHash(): Page {
+  const path = location.hash.slice(2).split("?", 1)[0]
+  if (path?.startsWith("p/")) return `p/${path.slice(2)}`
+  return navigation.find(({ id }) => id === path)?.id ?? "overview"
+}
+function panelIcon(name?: string): IconName {
+  return name && Object.hasOwn(dynamicIconImports, name) ? name as IconName : "puzzle"
 }
 const themes = [{ id: "light", label: "浅色", icon: Sun }, { id: "dark", label: "深色", icon: Moon }, { id: "system", label: "跟随系统", icon: Monitor }] as const
 type Theme = typeof themes[number]["id"]
@@ -57,8 +56,10 @@ function ActionDialog({ action, busy, close, confirm }: { action: Action; busy: 
 
 export default function App() {
   const admin = useAdmin()
-  const [route, setRoute] = useState(parseHash)
-  const { page, traceRunId } = route
+  const [page, setPage] = useState(parseHash)
+  const isPanel = page.startsWith("p/")
+  const panel = isPanel ? admin.panels?.find(({ name }) => name === page.slice(2)) : undefined
+  const title = isPanel ? panel?.title ?? "扩展页面" : navigation.find((nav) => nav.id === page)?.label
   const [drawer, setDrawer] = useState(false)
   const [action, setAction] = useState<Action | null>(null)
   const [busy, setBusy] = useState(false)
@@ -68,8 +69,8 @@ export default function App() {
   useEffect(() => {
     const navigate = () => {
       const next = parseHash()
-      setRoute(next)
-      setVisited((old) => new Set(old).add(next.page))
+      setPage(next)
+      setVisited((old) => new Set(old).add(next))
       setDrawer(false)
       window.scrollTo({ top: 0 })
     }
@@ -77,8 +78,8 @@ export default function App() {
     return () => window.removeEventListener("hashchange", navigate)
   }, [])
   useEffect(() => {
-    document.title = `${navigation.find((nav) => nav.id === page)?.label} · Sofia`
-  }, [page])
+    document.title = `${title} · Sofia`
+  }, [title])
   useEffect(() => {
     if (!toast) return
     const timer = window.setTimeout(() => setToast(null), toast.error ? 10000 : 5000)
@@ -118,7 +119,10 @@ export default function App() {
     <aside className={`sidebar ${drawer ? "open" : ""}`} aria-label="工作台导航">
       <div className="brand"><img src="/sofia.svg" alt="" width={40} height={40} /><div><strong>Sofia</strong><span>管理工作台</span></div><button className="mobile-close icon-btn" onClick={() => setDrawer(false)} aria-label="关闭导航"><X size={18} /></button></div>
       <div className="host-pill mono"><span className="dot green" />v{version}<i />:{port}</div>
-      <nav className="side-nav">{navigation.map(({ id, label, icon: Icon }) => <a href={`#/${id}`} key={id} className={page === id ? "selected" : ""} aria-current={page === id ? "page" : undefined} onClick={() => setDrawer(false)}><Icon size={18} /><span>{label}</span>{page === id && <ChevronRight size={14} className="nav-arrow" />}</a>)}</nav>
+      <nav className="side-nav">{[
+        ...navigation.map(({ id, label, icon: Icon }) => ({ id, label, icon: <Icon size={18} /> })),
+        ...(admin.panels ?? []).map(p => ({ id: `p/${p.name}`, label: p.title, icon: <DynamicIcon name={panelIcon(p.icon)} size={18} /> })),
+      ].map(({ id, label, icon }) => <a href={`#/${id}`} key={id} className={page === id ? "selected" : ""} aria-current={page === id ? "page" : undefined} onClick={() => setDrawer(false)}>{icon}<span>{label}</span>{page === id && <ChevronRight size={14} className="nav-arrow" />}</a>)}</nav>
       <div className="side-bottom">
         <div className="sidebar-status">
           <div><Boxes size={14} /><span>已加载扩展</span><b className="mono">{loaded ?? "—"} / {admin.status?.extensions.length ?? "—"}</b></div>
@@ -130,7 +134,7 @@ export default function App() {
     <div className="workspace">
       <header className="top-bar">
         <button className="menu-btn icon-btn" aria-label="打开导航" aria-expanded={drawer} onClick={() => setDrawer(true)}><Menu size={19} /></button>
-        <div className="connection"><span className={`conn-pill ${admin.connected ? "online" : ""}`}><span className="dot" />{admin.connected ? "已连接" : "重连中…"}</span></div>
+        <div className="connection"><span className={`badge conn-pill ${admin.connected ? "online" : ""}`}><span className="dot" />{admin.connected ? "已连接" : "重连中…"}</span></div>
         <span className="run-indicator" title={run?.id}><span className={`dot ${run ? "green pulse" : ""}`} />{admin.status ? run ? <><span>Run</span><code>{run.id}</code><span>Focus Room · {run.focusRoom?.label ?? "无"}</span></> : "Run 空闲" : "Run 状态未知"}</span>
         <div className="quick-actions">{(Object.keys(actions) as Action[]).map((key) => {
           const { title, icon: Icon } = actions[key]
@@ -138,12 +142,13 @@ export default function App() {
         })}</div>
       </header>
       <main id="content" tabIndex={-1}>
+        {isPanel && (panel ? <PanelHost key={panel.name} panel={panel} events={admin.panelEvents} connection={admin.connection} notify={notify} />
+          : admin.panelsError ? <p className="error-box" role="alert">读取扩展页面失败 · {admin.panelsError}</p>
+          : <p className="panel empty-state" role="status">{admin.panels ? "该扩展未加载" : "正在读取扩展页面…"}</p>)}
         {page === "overview" && <Overview admin={admin} onExtensions={() => { location.hash = "/extensions" }} />}
         {page === "timeline" && <Timeline eventVersion={admin.eventVersion} />}
         {(visited.has("config") || visited.has("extensions")) && <div className="cfg-host" hidden={page !== "config" && page !== "extensions"}><ConfigCenter page={page === "extensions" ? "extensions" : "config"} connected={admin.connected} onSaved={admin.loadConfig} restart={admin.restart} notify={notify} /></div>}
         {visited.has("persona") && <div hidden={page !== "persona"}><Persona active={page === "persona"} notify={notify} /></div>}
-        {page === "trace" && <Trace initialRunId={traceRunId} />}
-        {page === "usage" && <Usage usageVersion={admin.usageVersion} onExtensions={() => { location.hash = "/extensions" }} />}
       </main>
     </div>
     {action && <ActionDialog action={action} busy={busy} close={() => setAction(null)} confirm={confirm} />}

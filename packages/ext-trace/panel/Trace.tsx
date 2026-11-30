@@ -15,8 +15,8 @@ import {
   Wrench,
   X,
 } from "lucide-react"
-import { api } from "../api"
-import { Input, Select } from "../ui/controls"
+import type { PanelContext } from "@sofia/panel"
+import { Input, Select } from "@sofia/panel/react"
 import {
   TRACKS,
   buildTrajectory,
@@ -34,7 +34,6 @@ import {
   type TraceRow,
   type TrajectoryStep,
 } from "./trajectory"
-import "./trace.css"
 
 const clock = new Intl.DateTimeFormat("zh-CN", {
   hour: "2-digit",
@@ -68,7 +67,7 @@ function RunItem({ run, day, active, onSelect }: {
   return (
     <button
       type="button"
-      className={`trace-run-item${active ? " active" : ""}`}
+      className={`trace-run-item${active ? " trace-active" : ""}`}
       aria-current={active ? "true" : undefined}
       onClick={() => onSelect(run.id)}
     >
@@ -155,7 +154,7 @@ function Minimap({
   const span = Math.max(1, end - start)
   const largestMs = Math.max(...TRACKS.map(({ id }) => timing.tracks[id].totalMs))
   return (
-    <div className={`trace-minimap${durationMode ? " has-timing" : ""}`} role="region" aria-label="轨迹迷你时间轨">
+    <div className={`trace-minimap${durationMode ? " trace-has-timing" : ""}`} role="region" aria-label="轨迹迷你时间轨">
       {durationMode && (
         <>
           <div className="trace-minimap-head">
@@ -181,7 +180,7 @@ function Minimap({
         const trackSelected = selection != null && "track" in selection && selection.track === track.id
         const share = formatShare(totalMs, timing.durationMs)
         return (
-          <div key={track.id} data-track={track.id} className={`trace-minimap-row${durationMode && leading ? " is-leading" : ""}`}>
+          <div key={track.id} data-track={track.id} className={`trace-minimap-row${durationMode && leading ? " trace-is-leading" : ""}`}>
             <span className="trace-minimap-label">{track.label}</span>
             <div className="trace-minimap-lane">
               {steps.map((step, idx) => {
@@ -195,7 +194,7 @@ function Minimap({
                   <button
                     key={step.id}
                     type="button"
-                    className={`trace-minimap-bar kind-${step.kind}${step.error ? " is-error" : ""}${isPoint ? " is-point" : ""}${isSelected || trackSelected ? " is-selected" : ""}`}
+                    className={`trace-minimap-bar trace-kind-${step.kind}${step.error ? " trace-is-error" : ""}${isPoint ? " trace-is-point" : ""}${isSelected || trackSelected ? " trace-is-selected" : ""}`}
                     style={isPoint
                       ? { left: `clamp(0px, calc(${left}% - 4px), calc(100% - 8px))` }
                       : { left: `min(${left}%, calc(100% - 4px))`, width: durationMode ? `${width}%` : `calc(${width}% - 2px)` }}
@@ -214,7 +213,7 @@ function Minimap({
                 <strong>{formatDuration(totalMs)}</strong><span>{timedCount}</span><span>{share}</span>
               </button>
             ) : (
-              <span className="trace-minimap-stats is-empty">{stepCount ? "仅时间点" : "无步骤"}</span>
+              <span className="trace-minimap-stats trace-is-empty">{stepCount ? "仅时间点" : "无步骤"}</span>
             ))}
           </div>
         )
@@ -247,7 +246,7 @@ function TrackInspector({ track, timing, steps, onSelect, onClose }: {
           <h3>环节内的步骤</h3>
           {steps.filter((step) => step.track === track.id).map((step) => (
             <button type="button" className="trace-row" key={step.id} onClick={() => onSelect(step)}>
-              <span className={`trace-badge kind-${step.kind}`}>{step.badge}</span>
+              <span className={`trace-badge trace-kind-${step.kind}`}>{step.badge}</span>
               <span className="trace-row-title">{step.title}</span>
               <span className="trace-row-ms mono">{step.ms == null ? "时间点" : formatDuration(step.ms)}</span>
             </button>
@@ -311,7 +310,7 @@ function StepInspector({ step, onClose }: { step: TrajectoryStep; onClose: () =>
     <aside className="trace-inspector" aria-label="执行详情检查器">
       <header className="trace-inspector-head">
         <div className="trace-inspector-title">
-          <span className={`trace-badge kind-${step.kind}${step.error ? " is-error" : ""}`}>{step.badge}</span>
+          <span className={`trace-badge trace-kind-${step.kind}${step.error ? " trace-is-error" : ""}`}>{step.badge}</span>
           <span className="trace-inspector-pos mono">
             {step.turn != null ? `Turn ${step.turn}` : "Run 级"} · #{step.seq}
           </span>
@@ -328,7 +327,7 @@ function StepInspector({ step, onClose }: { step: TrajectoryStep; onClose: () =>
             type="button"
             role="tab"
             aria-selected={tab === t.id}
-            className={tab === t.id ? "active" : ""}
+            className={tab === t.id ? "trace-active" : ""}
             onClick={() => setTab(t.id)}
           >
             {t.label}
@@ -667,9 +666,9 @@ function StatusBar({ stats }: { stats: RunStats }) {
   )
 }
 
-export default function Trace({ initialRunId }: { initialRunId?: string }) {
+export default function Trace({ ctx }: { ctx: PanelContext }) {
   const [runs, setRuns] = useState<RunSummary[]>([])
-  const [selectedRunId, setSelectedRunId] = useState<string | null>(initialRunId ?? null)
+  const [selectedRunId, setSelectedRunId] = useState<string | null>(null)
   const [roomFilter, setRoomFilter] = useState("")
   const [revision, setRevision] = useState(0)
   const [runsLoading, setRunsLoading] = useState(true)
@@ -691,14 +690,10 @@ export default function Trace({ initialRunId }: { initialRunId?: string }) {
   const listRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    if (initialRunId) setSelectedRunId(initialRunId)
-  }, [initialRunId])
-
-  useEffect(() => {
     const controller = new AbortController()
     setRunsLoading(true)
     setRunsError("")
-    api<TraceRow[]>("/api/trace?kinds=run_start,run_end&limit=300", { signal: controller.signal })
+    ctx.api<TraceRow[]>("/events?kinds=run_start,run_end&limit=300", { signal: controller.signal })
       .then((data) => {
         if (controller.signal.aborted) return
         const list = recentRuns(data)
@@ -712,7 +707,7 @@ export default function Trace({ initialRunId }: { initialRunId?: string }) {
         if (!controller.signal.aborted) setRunsLoading(false)
       })
     return () => controller.abort()
-  }, [revision])
+  }, [ctx, revision])
 
   useEffect(() => {
     if (!selectedRunId) {
@@ -723,7 +718,7 @@ export default function Trace({ initialRunId }: { initialRunId?: string }) {
     setLoading(true)
     setError("")
     setSelection(null)
-    api<TraceRow[]>(`/api/trace?runId=${encodeURIComponent(selectedRunId)}&limit=${traceRowLimit}`, { signal: controller.signal })
+    ctx.api<TraceRow[]>(`/events?runId=${encodeURIComponent(selectedRunId)}&limit=${traceRowLimit}`, { signal: controller.signal })
       .then((data) => {
         if (!controller.signal.aborted) setRows(data)
       })
@@ -734,7 +729,7 @@ export default function Trace({ initialRunId }: { initialRunId?: string }) {
         if (!controller.signal.aborted) setLoading(false)
       })
     return () => controller.abort()
-  }, [selectedRunId, revision])
+  }, [ctx, selectedRunId, revision])
 
   const rooms = useMemo(
     () => [...new Set(runs.map((r) => r.room).filter((x): x is string => Boolean(x)))].sort(),
@@ -856,7 +851,7 @@ export default function Trace({ initialRunId }: { initialRunId?: string }) {
             {runsLoading && !runs.length ? (
               <p className="trace-empty muted">正在读取 Run…</p>
             ) : !filteredRuns.length ? (
-              <p className="trace-empty muted">暂无 Trace 记录。请确认扩展管理中已启用 trace。</p>
+              <p className="trace-empty muted">暂无 Trace 记录。</p>
             ) : (
               runDays.map(({ day, runs }) => (
                 <section className="trace-run-day" key={day}>
@@ -875,7 +870,7 @@ export default function Trace({ initialRunId }: { initialRunId?: string }) {
             <div className="trace-toggles">
               <button
                 type="button"
-                className={`trace-toggle${durationMode ? " active" : ""}`}
+                className={`trace-toggle${durationMode ? " trace-active" : ""}`}
                 aria-pressed={durationMode}
                 onClick={() => {
                   setDurationMode((v) => !v)
@@ -887,7 +882,7 @@ export default function Trace({ initialRunId }: { initialRunId?: string }) {
               </button>
               <button
                 type="button"
-                className={`trace-toggle${showHooks ? " active" : ""}`}
+                className={`trace-toggle${showHooks ? " trace-active" : ""}`}
                 aria-pressed={showHooks}
                 onClick={() => setShowHooks((v) => !v)}
               >
@@ -896,7 +891,7 @@ export default function Trace({ initialRunId }: { initialRunId?: string }) {
               </button>
               <button
                 type="button"
-                className={`trace-toggle${showQueue ? " active" : ""}`}
+                className={`trace-toggle${showQueue ? " trace-active" : ""}`}
                 aria-pressed={showQueue}
                 onClick={() => setShowQueue((v) => !v)}
               >
@@ -946,7 +941,7 @@ export default function Trace({ initialRunId }: { initialRunId?: string }) {
                 onSelectTrack={(track) => setSelection({ track })}
               />
 
-              <div className={`trace-split${selectedStep || selectedTrack ? " has-inspector" : ""}`}>
+              <div className={`trace-split${selectedStep || selectedTrack ? " trace-has-inspector" : ""}`}>
                 <div
                   className="trace-list"
                   ref={listRef}
@@ -973,10 +968,10 @@ export default function Trace({ initialRunId }: { initialRunId?: string }) {
                             type="button"
                             role="option"
                             aria-selected={active}
-                            className={`trace-row${active || selectedTrack?.id === step.track ? " active" : ""}${step.error ? " is-error" : ""}`}
+                            className={`trace-row${active || selectedTrack?.id === step.track ? " trace-active" : ""}${step.error ? " trace-is-error" : ""}`}
                             onClick={() => selectStep(step.id)}
                           >
-                            <span className={`trace-badge kind-${step.kind}${step.error ? " is-error" : ""}`}>
+                            <span className={`trace-badge trace-kind-${step.kind}${step.error ? " trace-is-error" : ""}`}>
                               {step.badge}
                             </span>
                             <span className="trace-row-main">

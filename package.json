@@ -6,7 +6,7 @@
   "engines": { "node": ">=24" },
   "scripts": {
     "sofia": "node packages/daemon/src/cli.ts",
-    "build": "pnpm --filter @sofia/admin-web build && pnpm --filter @sofia/desktop build",
+    "build": "pnpm --filter @sofia/ext-usage build:panel && pnpm --filter @sofia/ext-trace build:panel && pnpm --filter @sofia/admin-web build && pnpm --filter @sofia/desktop build",
     "test": "pnpm -r test",
     "typecheck": "pnpm -r typecheck"
   },

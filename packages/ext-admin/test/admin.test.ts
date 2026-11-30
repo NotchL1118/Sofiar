@@ -1,15 +1,14 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs"
 import { request, type IncomingMessage } from "node:http"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
 import { text as readText } from "node:stream/consumers"
 import { createModels, fauxAssistantMessage, fauxProvider } from "@earendil-works/pi-ai"
-import { createKernel, createModelRuntime, type HostAPI, type SofiaConfig } from "@sofia/core"
-import usage from "@sofia/ext-usage"
+import { createKernel, createModelRuntime, type ExtensionDef, type ExtensionInfo, type HostAPI, type SofiaConfig } from "@sofia/core"
+import type { PanelDef, RouteHandler } from "@sofia/panel"
 import { afterEach, expect, it, vi } from "vitest"
 import { WebSocket } from "ws"
 import { SUPPORTED_APIS } from "../../daemon/src/config.ts"
-import trace from "../../ext-trace/src/index.ts"
 import admin from "../src/index.ts"
 
 const tick = (ms = 40) => new Promise((r) => setTimeout(r, ms))
@@ -21,10 +20,15 @@ afterEach(async () => {
   cleanup = undefined
 })
 
-async function boot({ diskTimeline = false, usageEnabled = false }: { diskTimeline?: boolean; usageEnabled?: boolean } = {}) {
+async function boot({ diskTimeline = false, extensions = [], skipped = [] }: {
+  diskTimeline?: boolean; extensions?: ExtensionDef[]; skipped?: ExtensionInfo[]
+} = {}) {
   port++
-  const home = mkdtempSync(join(tmpdir(), "sofia-admin-"))
-  const staticDir = mkdtempSync(join(tmpdir(), "sofia-admin-static-"))
+  const root = mkdtempSync(join(tmpdir(), "sofia-admin-"))
+  const home = join(root, "home")
+  const staticDir = join(root, "static")
+  mkdirSync(home)
+  mkdirSync(staticDir)
   writeFileSync(join(staticDir, "index.html"), "<h1>admin</h1>")
   const faux = fauxProvider()
   const models = createModels()
@@ -32,7 +36,8 @@ async function boot({ diskTimeline = false, usageEnabled = false }: { diskTimeli
   let stored: SofiaConfig = { model: { provider: "faux", id: "faux-1" } }
   const calls: string[] = []
   const host: HostAPI = {
-    extensions: () => kernel.extensionInfos(),
+    extensions: () => [...kernel.extensionInfos(), ...skipped],
+    contributions: (kind) => kernel.contributions(kind),
     readConfig: () => stored,
     writeConfig: (c) => {
       if (!c.model?.provider || !c.model?.id) throw new Error("model must have provider and id")
@@ -45,13 +50,19 @@ async function boot({ diskTimeline = false, usageEnabled = false }: { diskTimeli
     dbPath: diskTimeline ? join(home, "timeline.db") : ":memory:",
     models: createModelRuntime(models, { model: faux.getModel() }),
     host,
-    extensions: [{ def: trace }, ...(usageEnabled ? [{ def: usage }] : []), { def: admin, config: { port, staticDir } }],
+    extensions: [
+      ...extensions.map(def => ({ def })),
+      { def: admin, config: { port, staticDir } },
+    ],
+  })
+  const warnings: string[] = []
+  kernel.events.subscribe(e => {
+    if (e.type === "log" && e.ext === "admin" && e.level === "warn") warnings.push(e.message)
   })
   await kernel.start()
   cleanup = async () => {
     await kernel.stop()
-    rmSync(home, { recursive: true, force: true })
-    rmSync(staticDir, { recursive: true, force: true })
+    rmSync(root, { recursive: true, force: true })
   }
   const base = `http://127.0.0.1:${port}`
   const call = async (method: string, path: string, body?: unknown, headers: Record<string, string> = {}) => {
@@ -63,7 +74,7 @@ async function boot({ diskTimeline = false, usageEnabled = false }: { diskTimeli
     const text = await readText(res)
     return { status: res.statusCode, body: res.headers["content-type"]?.includes("json") ? JSON.parse(text) : text }
   }
-  return { home, staticDir, kernel, faux, call, calls, base, get config() { return stored } }
+  return { home, staticDir, kernel, faux, call, calls, base, warnings, get config() { return stored } }
 }
 
 it("配置目录包含内置模型、daemon 支持的 API 和未启用的官方扩展表单", async () => {
@@ -178,11 +189,11 @@ it("人设文件不能越出数据目录或指向密钥文件", async () => {
 })
 
 it("托管静态文件；读写配置（校验失败 400）；扩展列表；停止 / 压缩 / 重启", async () => {
-  const t = await boot()
+  const t = await boot({ extensions: [{ name: "example", setup() {} }] })
   expect((await t.call("GET", "/progress-50%.html")).status).toBe(400)
   expect(await t.call("GET", "/")).toEqual({ status: 200, body: "<h1>admin</h1>" })
   expect((await t.call("GET", "/../../etc/passwd")).status).toBe(404)
-  expect((await t.call("GET", "/api/extensions")).body.map((e: any) => [e.name, e.status])).toEqual([["trace", "loaded"], ["admin", "loaded"]])
+  expect((await t.call("GET", "/api/extensions")).body.map((e: any) => [e.name, e.status])).toEqual([["example", "loaded"], ["admin", "loaded"]])
   expect((await t.call("GET", "/api/extensions")).body[1].configSchema.properties.port.type).toBe("number")
   expect((await t.call("GET", "/api/status")).body).toMatchObject({ run: null })
 
@@ -253,7 +264,7 @@ it.each([false, true])("Timeline 元数据列出 Room 和活动 Run，磁盘保�
   expect((await t.call("GET", "/api/timeline/meta")).body.runs).toEqual(diskTimeline ? { ...pastRuns, [id]: timeline.getRun(id) } : {})
 })
 
-it("事件流 WebSocket、Timeline 浏览（不带图片数据）、Trace 查询", async () => {
+it("事件流 WebSocket、Timeline 浏览（不带图片数据）", async () => {
   const t = await boot()
   const ws = new WebSocket(`ws://127.0.0.1:${port}/api/events`)
   const events: any[] = []
@@ -275,35 +286,6 @@ it("事件流 WebSocket、Timeline 浏览（不带图片数据）、Trace 查询
   const timeline = (await t.call("GET", "/api/timeline?types=signal,assistant&limit=10")).body
   expect(timeline.map((e: any) => e.type)).toEqual(["signal", "assistant"])
   expect(timeline[0].data.content[1]).toEqual({ type: "image", mimeType: "image/png", data: "", omitted: 12 })
-
-  const runs = (await t.call("GET", "/api/trace?kinds=run_start,run_end")).body
-  expect(runs.map((r: any) => r.kind)).toEqual(["run_start", "run_end"])
-  expect((await t.call("GET", `/api/trace?runId=${runs[0].run_id}&limit=5`)).body).toHaveLength(5)
-  expect((await t.call("GET", "/api/trace?since=99999999999999")).body).toEqual([])
-})
-
-it("未启用用量统计时，接口返回空的近七日报表", async () => {
-  const t = await boot()
-  expect(await t.call("GET", "/api/usage")).toMatchObject({
-    status: 200,
-    body: { enabled: false, hasDb: false, range: "7d", summary: { requests: 0 }, series: [], byModel: [], bySource: [] },
-  })
-})
-
-it("用量统计按起止时间筛选请求，并按浏览器本地日期聚合", async () => {
-  const t = await boot({ usageEnabled: true })
-  const midnight = Date.UTC(2026, 3, 11, 16) // UTC+8 的 4 月 12 日零点
-  for (const at of [midnight - 1, midnight, midnight + 1]) {
-    t.kernel.events.emit({ type: "llm_request", at, model: "test", tokens: 30, cost: 0.25 })
-  }
-  expect(await t.call("GET", `/api/usage?range=all&tzOffsetMin=-480&since=${midnight}&until=${midnight}`)).toMatchObject({
-    status: 200,
-    body: {
-      enabled: true, hasDb: true, range: "all", summary: { requests: 1, totalTokens: 30, costUsd: 0.25 },
-      series: [{ label: "04-12", requests: 1 }], byModel: [{ model: "test", requests: 1 }], bySource: [{ source: "main" }],
-    },
-  })
-  expect((await t.call("GET", "/api/usage?range=unknown")).status).toBe(400)
 })
 
 it("前端路由回退至首页，静态资源使用对应的 MIME 类型", async () => {
@@ -338,4 +320,160 @@ it("拒绝跨站请求与非本机 Host", async () => {
   expect(status).toBe(403)
   const ws = new WebSocket(`ws://127.0.0.1:${port}/api/events`, { origin: "https://evil.example" })
   await expect(new Promise((resolve, reject) => (ws.once("open", resolve), ws.once("error", reject)))).rejects.toThrow()
+})
+
+it("Panel 路由按方法和路径分发，保留重复查询参数，仅解析非 GET 请求体", async () => {
+  const echo: RouteHandler = ({ method, path, query, body }) => ({ method, path, tags: query.getAll("tag"), body })
+  const t = await boot({ extensions: [{
+    name: "tools",
+    setup(s) {
+      s.contribute("panel", { routes: {
+        "GET /echo": echo,
+        "POST /echo": echo,
+        "PUT /empty": () => undefined,
+        "DELETE /conflict": async () => { throw Object.assign(new Error("conflict"), { status: 409 }) },
+        "GET /failed": () => { throw new Error("failed") },
+      } })
+    },
+  }] })
+  const route = "/api/ext/tools/echo?tag=a&tag=b"
+  const data = { type: "image", mimeType: "image/png", data: "YWJj" }
+  expect(await t.call("POST", route, data)).toEqual({
+    status: 200, body: { method: "POST", path: "/echo", tags: ["a", "b"], body: { ...data, data: "", omitted: 4 } },
+  })
+  expect(await t.call("GET", route, 42, { "content-length": "2" })).toEqual({
+    status: 200, body: { method: "GET", path: "/echo", tags: ["a", "b"] },
+  })
+  expect(await t.call("POST", route)).toEqual({ status: 200, body: { method: "POST", path: "/echo", tags: ["a", "b"] } })
+  expect(await t.call("PUT", "/api/ext/tools/empty")).toEqual({ status: 200, body: null })
+  expect(await t.call("DELETE", "/api/ext/tools/conflict")).toEqual({ status: 409, body: { error: "conflict" } })
+  expect(await t.call("GET", "/api/ext/tools/failed")).toEqual({ status: 500, body: { error: "failed" } })
+  for (const [method, path] of [["PUT", route], ["GET", "/api/ext/tools/echo/"], ["GET", "/api/ext/unknown/echo"]] as const) {
+    expect((await t.call(method, path)).status).toBe(404)
+  }
+  expect((await t.call("POST", route, {}, { origin: "https://example.org" })).status).toBe(403)
+  expect((await t.call("GET", "/api/panels")).body).toEqual([])
+})
+
+it("Panel 列表按加载顺序返回已构建页面与可选样式，两者使用入口文件的 mtime", async () => {
+  const modified = new Date("2025-01-15T12:00:00Z")
+  const page = (name: string, css: boolean): ExtensionDef => ({
+    name,
+    setup(s) {
+      const entry = join(s.dataDir, "view.js")
+      writeFileSync(entry, "export default {}")
+      utimesSync(entry, modified, modified)
+      if (css) writeFileSync(join(s.dataDir, "index.css"), ".test {}")
+      s.contribute("panel", { page: { title: name, entry, ...(css && { icon: "puzzle" }) } })
+    },
+  })
+  const failed = page("failed", true)
+  const t = await boot({
+    extensions: [page("zulu", true), {
+      name: failed.name,
+      async setup(s) {
+        await failed.setup(s)
+        throw new Error("setup failed")
+      },
+    }, page("bravo", false)],
+    skipped: [{ name: "disabled", status: "disabled" }],
+  })
+  const version = "?v=" + modified.getTime()
+  const entry = "/panels/zulu/view.js" + version
+  const css = "/panels/zulu/index.css" + version
+  expect(await t.call("GET", "/api/panels")).toEqual({ status: 200, body: [
+    { name: "zulu", title: "zulu", icon: "puzzle", entry, css },
+    { name: "bravo", title: "bravo", entry: "/panels/bravo/view.js" + version },
+  ] })
+  expect(await t.call("GET", entry)).toEqual({ status: 200, body: "export default {}" })
+  expect(await t.call("GET", css)).toEqual({ status: 200, body: ".test {}" })
+  for (const path of ["zulu/unknown", "zulu/%2e%2e/bravo/view.js", "failed/view.js", "disabled/view.js"]) {
+    expect((await t.call("GET", "/panels/" + path)).status).toBe(404)
+  }
+})
+
+it("Panel 的入口目录是 home 或其祖先时只挂路由", async () => {
+  const extensions = ["home", "parent"].map((name): ExtensionDef => ({
+    name,
+    setup(s) {
+      const entry = join(name === "home" ? s.home : dirname(s.home), "index.js")
+      writeFileSync(entry, "export default {}")
+      s.contribute("panel", { page: { title: name, entry }, routes: { "GET /ok": () => true } })
+    },
+  }))
+  const t = await boot({ extensions })
+  expect((await t.call("GET", "/api/panels")).body).toEqual([])
+  for (const { name } of extensions) {
+    expect((await t.call("GET", "/panels/" + name + "/index.js")).status).toBe(404)
+    expect(await t.call("GET", "/api/ext/" + name + "/ok")).toEqual({ status: 200, body: true })
+  }
+  expect(t.warnings).toHaveLength(2)
+})
+
+it("Panel 入口缺失只警告一次，路由仍可用", async () => {
+  const t = await boot({ extensions: [{
+    name: "missing",
+    setup(s) {
+      s.contribute("panel", { page: { entry: join(s.dataDir, "missing.js"), title: "Missing" }, routes: { "GET /ok": () => true } })
+    },
+  }] })
+  for (let i = 0; i < 2; i++) expect((await t.call("GET", "/api/panels")).body).toEqual([])
+  expect(await t.call("GET", "/api/ext/missing/ok")).toEqual({ status: 200, body: true })
+  expect(t.warnings).toHaveLength(1)
+})
+
+it("Panel 在启动后首次构建、重建或移除时，刷新即可看到当前产物", async () => {
+  const t = await boot({ extensions: [{
+    name: "watch",
+    setup(s) {
+      s.contribute("panel", { page: { entry: join(s.dataDir, "dist", "index.js"), title: "Watch" } })
+    },
+  }] })
+  const list = async () => (await t.call("GET", "/api/panels")).body
+  const root = join(t.home, "ext", "watch", "dist")
+  const entry = join(root, "index.js")
+  const css = join(root, "index.css")
+  const url = "/panels/watch/"
+  expect(await list()).toEqual([])
+  mkdirSync(root)
+  const first = new Date("2025-01-01")
+  writeFileSync(entry, "export default 1")
+  utimesSync(entry, first, first)
+  expect(await t.call("GET", url + "index.js")).toEqual({ status: 200, body: "export default 1" })
+  expect(await list()).toEqual([{ name: "watch", title: "Watch", entry: url + "index.js?v=" + first.getTime() }])
+
+  const next = new Date("2025-01-02")
+  writeFileSync(entry, "export default 2")
+  utimesSync(entry, next, next)
+  writeFileSync(css, ".watch {}")
+  expect(await list()).toEqual([{
+    name: "watch", title: "Watch", entry: url + "index.js?v=" + next.getTime(), css: url + "index.css?v=" + next.getTime(),
+  }])
+  rmSync(css)
+  expect(await list()).toEqual([{ name: "watch", title: "Watch", entry: url + "index.js?v=" + next.getTime() }])
+  rmSync(entry)
+  writeFileSync(css, ".remaining {}")
+  expect((await t.call("GET", url + "index.css")).status).toBe(404)
+  expect(await list()).toEqual([])
+  expect(t.warnings).toHaveLength(1)
+})
+
+it("Panel 校验拒绝无效投递、路由键、相对入口及空标题，其他扩展仍正常", async () => {
+  const invalid: unknown[] = [null, { routes: { "PATCH /bad": () => true } }, { page: { title: "Relative", entry: "index.js" } }]
+  const extensions = invalid.map((value, i): ExtensionDef => ({
+    name: "invalid-" + i, setup: s => s.contribute("panel", value as PanelDef),
+  }))
+  const t = await boot({ extensions: [...extensions, {
+    name: "untitled",
+    setup(s) {
+      const entry = join(s.dataDir, "index.js")
+      writeFileSync(entry, "export default {}")
+      s.contribute("panel", { page: { title: "  ", entry } })
+    },
+  }, { name: "healthy", setup: s => s.contribute("panel", { routes: { "GET /ok": () => 1 } }) }] })
+  expect((await t.call("GET", "/api/panels")).body).toEqual([])
+  expect((await t.call("PATCH", "/api/ext/invalid-1/bad")).status).toBe(404)
+  expect((await t.call("GET", "/panels/untitled/index.js")).status).toBe(404)
+  expect(await t.call("GET", "/api/ext/healthy/ok")).toEqual({ status: 200, body: 1 })
+  expect(t.warnings.length).toBeGreaterThanOrEqual(invalid.length + 1)
 })

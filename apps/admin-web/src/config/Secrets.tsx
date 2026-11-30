@@ -1,4 +1,4 @@
-import { Input } from "../ui/controls"
+import { Input } from "@sofia/panel/react"
 import { useState } from "react"
 import { KeyRound, Plus } from "lucide-react"
 import { write } from "../api"

@@ -10,6 +10,10 @@ import { createModelRuntime } from "@sofia/core"
 import { describe, expect, it } from "vitest"
 import { acquireLock, buildModelRuntime, checkConfig, createTerminalExtension, loadExtensions, readSecrets, startDaemon } from "../src/index.ts"
 
+declare module "@sofia/core" {
+  interface Contributions { testLabel: string }
+}
+
 const tmp = () => mkdtempSync(join(tmpdir(), "sofia-daemon-"))
 const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms))
 
@@ -199,6 +203,27 @@ describe("配置", () => {
 })
 
 describe("daemon", () => {
+  it("host 依配置顺序返回投递，跳过禁用扩展并在末尾追加 extraExtensions", async () => {
+    const home = tmp()
+    const names = ["zulu", "disabled", "bravo"]
+    for (const name of names) {
+      writeFileSync(join(home, name + ".ts"), `export default { name: "${name}", setup(s) { s.contribute("testLabel", s.name) } }`)
+    }
+    const extensions = names.map((name) => ({ use: "./" + name + ".ts", enabled: name !== "disabled" }))
+    writeFileSync(join(home, "config.json"), JSON.stringify({ ...baseConfig, extensions }))
+    const daemon = await startDaemon({
+      home, models: fauxModels().runtime,
+      extraExtensions: [{ def: { name: "alpha", setup: (s) => s.contribute("testLabel", s.name) } }],
+    })
+    try {
+      expect(daemon.host.contributions("testLabel")).toEqual([
+        { ext: "zulu", value: "zulu" }, { ext: "bravo", value: "bravo" }, { ext: "alpha", value: "alpha" },
+      ])
+    } finally {
+      await daemon.stop()
+    }
+  })
+
   it("禁用扩展只读元信息，定义无效或文件缺失时仍保留配置条目", async () => {
     const home = tmp()
     writeFileSync(join(home, "metadata.ts"), 'export default { name: "metadata" }')

@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react"
-import { Input, NumberInput } from "../ui/controls"
+import { Input, NumberInput } from "@sofia/panel/react"
 import { Plus, Trash2 } from "lucide-react"
 
 export function Section({ title, note, action, children }: { title: string; note?: string; action?: ReactNode; children: ReactNode }) {

@@ -16,6 +16,10 @@ export default defineConfig({
   server: {
     host: "127.0.0.1",
     proxy: {
+      "/panels": {
+        target, changeOrigin: true,
+        configure(proxy) { proxy.on("proxyReq", forwardLocalOrigin) },
+      },
       "/api": {
         target, changeOrigin: true, ws: true,
         configure(proxy) {

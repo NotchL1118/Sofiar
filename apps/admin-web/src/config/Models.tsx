@@ -1,6 +1,5 @@
 import { Plus } from "lucide-react"
-import { Select, SegmentedControl, optionsFrom } from "../ui/controls"
-import { ModelPicker } from "../ui/Picker"
+import { Select, SegmentedControl, optionsFrom, ModelPicker } from "@sofia/panel/react"
 import { Field, Section } from "./Fields"
 import { discoverModelFields, extensionDetails, isModelRef, providerChoices, providerModels, setAtPath, thinkingLevels,
   type Catalog, type Config, type EditorProps, type ExtensionInfo, type ModelRef, type ProviderSecret } from "./model"

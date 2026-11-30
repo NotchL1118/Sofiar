@@ -1,6 +1,9 @@
 import { join } from "node:path"
 import { DatabaseSync } from "node:sqlite"
+import { fileURLToPath } from "node:url"
 import { defineExtension } from "@sofia/core"
+import type { PanelDef } from "@sofia/panel"
+import { queryUsage } from "./query.ts"
 
 export * from "./query.ts"
 
@@ -44,6 +47,23 @@ export default defineExtension({
                              input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, total_tokens, cost_usd)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `)
+
+    sofia.contribute("panel", {
+      page: { entry: fileURLToPath(new URL("../dist/panel/index.js", import.meta.url)), title: "用量统计", icon: "bar-chart-3" },
+      routes: {
+        "GET /report": ({ query }) => {
+          const range = query.get("range") ?? "7d"
+          if (range !== "today" && range !== "7d" && range !== "30d" && range !== "all") {
+            throw Object.assign(new Error("range must be today, 7d, 30d or all"), { status: 400 })
+          }
+          const num = (key: string) => {
+            const value = query.get(key)
+            return value && Number.isFinite(Number(value)) ? Number(value) : undefined
+          }
+          return queryUsage(sofia.home, { range, since: num("since"), until: num("until"), tzOffsetMin: num("tzOffsetMin") })
+        },
+      },
+    } satisfies PanelDef)
 
     let writing = false
     let failing = false

@@ -1,0 +1,315 @@
+<title>Sofia Panel 设计演变</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700&family=Space+Grotesk:wght@500;700&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+/* Layout: 单栏阅读（约 44rem），架构图和表格放宽；演变按真实先后排成时间线，"别扭"转折用琥珀色标记 */
+:root {
+  --bg: #f5f7f5;
+  --surface: #ffffff;
+  --fg: #18211d;
+  --muted: #5d6b65;
+  --line: #d9e0dc;
+  --accent: #1d7a62;
+  --accent-soft: #e2f1eb;
+  --turn: #a8611c;
+  --turn-soft: #f7ebdc;
+  --code-bg: #eef2ef;
+  --font-display: "Space Grotesk", "Noto Sans SC", system-ui, sans-serif;
+  --font-body: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #111614; --surface: #182019; --fg: #e3e9e5; --muted: #95a49d; --line: #2a3530;
+    --accent: #5cc6a5; --accent-soft: #1b3129; --turn: #e3a764; --turn-soft: #352818; --code-bg: #1c2621;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #111614; --surface: #182019; --fg: #e3e9e5; --muted: #95a49d; --line: #2a3530;
+  --accent: #5cc6a5; --accent-soft: #1b3129; --turn: #e3a764; --turn-soft: #352818; --code-bg: #1c2621;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  background: var(--bg); color: var(--fg);
+  font: 400 1rem/1.75 var(--font-body);
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.page { max-width: 46rem; margin: 0 auto; padding-block: 3.5rem 5rem; display: flex; flex-direction: column; gap: 3.5rem; }
+.wide { width: min(64rem, calc(100vw - 48px)); margin-left: 50%; transform: translateX(-50%); }
+h1, h2, h3 { font-family: var(--font-display); text-wrap: balance; margin: 0; line-height: 1.25; }
+h1 { font-size: clamp(2rem, 5vw, 2.75rem); letter-spacing: -0.01em; }
+h2 { font-size: 1.5rem; }
+h3 { font-size: 1.08rem; }
+p { margin: 0; }
+section { display: flex; flex-direction: column; gap: 1.1rem; }
+.eyebrow { font: 600 0.75rem/1 var(--font-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); }
+.lede { font-size: 1.12rem; color: var(--muted); max-width: 40rem; }
+code { font-family: var(--font-mono); font-size: 0.86em; background: var(--code-bg); padding: 0.1em 0.35em; border-radius: 4px; }
+pre { margin: 0; overflow-x: auto; background: var(--code-bg); border-radius: 8px; padding: 1rem 1.1rem; font: 0.85rem/1.65 var(--font-mono); }
+pre code { background: none; padding: 0; font-size: inherit; }
+.k { color: var(--accent); }
+.c { color: var(--muted); }
+
+header.hero { display: flex; flex-direction: column; gap: 1.2rem; }
+.question { border-left: 3px solid var(--accent); padding: 0.2rem 0 0.2rem 1rem; font-size: 1.05rem; }
+.question small { display: block; color: var(--muted); font-size: 0.82rem; margin-bottom: 0.2rem; }
+
+.table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; font-size: 0.93rem; }
+th, td { text-align: left; padding: 0.7rem 0.9rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+tr:last-child td { border-bottom: 0; }
+th { font: 600 0.78rem/1.4 var(--font-body); color: var(--muted); letter-spacing: 0.04em; }
+td:first-child { white-space: nowrap; font-weight: 500; }
+
+.timeline { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.step { display: grid; grid-template-columns: 2.6rem minmax(0, 1fr); gap: 0 1rem; }
+.rail { display: flex; flex-direction: column; align-items: center; }
+.node { width: 2.1rem; height: 2.1rem; border-radius: 50%; display: grid; place-items: center;
+  font: 600 0.82rem/1 var(--font-mono); background: var(--accent-soft); color: var(--accent); flex: none; }
+.rail::after { content: ""; flex: 1; width: 2px; background: var(--line); margin-block: 0.3rem; }
+.step:last-child .rail::after { display: none; }
+.step.turn .node { background: var(--turn-soft); color: var(--turn); }
+.body { padding-bottom: 2rem; display: flex; flex-direction: column; gap: 0.6rem; min-width: 0; }
+.tagrow { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
+.tag { font: 500 0.72rem/1 var(--font-mono); padding: 0.3rem 0.5rem; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
+.tag.turn { border-color: var(--turn); color: var(--turn); }
+.opts { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.94rem; }
+.opts li { display: grid; grid-template-columns: 1.3rem minmax(0, 1fr); }
+.opts .x { color: var(--muted); }
+.opts .ok { color: var(--accent); font-weight: 700; }
+.insight { background: var(--turn-soft); border-radius: 8px; padding: 0.8rem 1rem; font-size: 0.95rem; }
+.insight b { color: var(--turn); }
+
+figure { margin: 0; display: flex; flex-direction: column; gap: 0.8rem; }
+.diagram { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 1rem; }
+.diagram svg { display: block; width: 100%; min-width: 640px; height: auto; }
+figcaption { color: var(--muted); font-size: 0.88rem; }
+.box { fill: var(--bg); stroke: var(--line); stroke-width: 1.5; }
+.box.core { fill: var(--accent-soft); stroke: var(--accent); }
+.box.sdk { stroke-dasharray: 5 4; }
+.t-title { fill: var(--fg); font: 700 15px var(--font-display); }
+.t-line { fill: var(--muted); font: 12px var(--font-mono); }
+.t-edge { fill: var(--accent); font: 600 11.5px var(--font-mono); }
+.t-edge.m { fill: var(--muted); font-weight: 400; }
+.edge { stroke: var(--accent); stroke-width: 1.6; fill: none; }
+.edge.dash { stroke: var(--muted); stroke-dasharray: 4 4; }
+.arrow { fill: var(--accent); }
+.arrow.m { fill: var(--muted); }
+
+.flow { counter-reset: f; list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; }
+.flow li { counter-increment: f; display: grid; grid-template-columns: 1.8rem minmax(0, 1fr); font-size: 0.95rem; }
+.flow li::before { content: counter(f); font: 600 0.8rem/1.75rem var(--font-mono); color: var(--accent); }
+
+.principles { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.principles li { background: var(--surface); padding: 1.1rem 1.2rem; display: flex; flex-direction: column; gap: 0.4rem; min-width: 0; }
+.principles p { color: var(--muted); font-size: 0.92rem; }
+
+footer { color: var(--muted); font-size: 0.85rem; border-top: 1px solid var(--line); padding-top: 1.2rem; }
+@media (max-width: 560px) {
+  .step { grid-template-columns: 2.2rem minmax(0, 1fr); gap: 0 0.7rem; }
+  .node { width: 1.9rem; height: 1.9rem; }
+}
+</style>
+
+<main class="page">
+  <header class="hero">
+    <span class="eyebrow">Sofia · 学习记录</span>
+    <h1>从写死的后台到可贡献的 Panel</h1>
+    <p class="lede">一次关于"扩展之间怎么沟通"的设计讨论：问题怎么被收窄，两次"感觉别扭"怎么把方案推到更干净的位置，外部审核又补上了哪些实现细节。</p>
+    <p class="question"><small>最初的问题</small>后台页面和接口都写死在 admin 扩展里。以后新扩展有自己的页面，是不是还得同时改两个扩展？</p>
+  </header>
+
+  <section>
+    <span class="eyebrow">起点</span>
+    <h2>不是两处，是三处耦合</h2>
+    <p>查代码后发现，新扩展要上一个页面，得同时改它自己、ext-admin 的路由和 admin-web 的页面。每一处对应一种耦合：</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>耦合</th><th>表现</th></tr></thead>
+        <tbody>
+          <tr><td>代码依赖</td><td>ext-admin 直接 <code>import { queryUsage } from "@sofia/ext-usage"</code></td></tr>
+          <tr><td>数据依赖</td><td>ext-admin 自己打开 <code>trace.db</code> 写 SQL，两个包都得知道它的表结构</td></tr>
+          <tr><td>页面依赖</td><td>admin-web 的导航写死 Trace 和 Usage，还专门替 Usage 维护 <code>usageVersion</code></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>根本原因是 <code>SofiaAPI</code> 里没有任何扩展之间的通道，admin 只能"认识所有人"。</p>
+  </section>
+
+  <section>
+    <span class="eyebrow">演变</span>
+    <h2>六个转折</h2>
+    <ol class="timeline">
+      <li class="step">
+        <div class="rail"><span class="node">1</span></div>
+        <div class="body">
+          <div class="tagrow"><h3>先收窄问题</h3><span class="tag">Q1</span></div>
+          <ul class="opts">
+            <li><span class="x">✕</span><span>通用扩展间通信（<code>provide</code> / <code>use</code> 服务注册表）：带来加载顺序、依赖缺失、版本兼容一整套问题</span></li>
+            <li><span class="ok">✓</span><span>只解决"扩展向管理工作台贡献"。当时除了 admin，没有第二个扩展需要调用别人</span></li>
+          </ul>
+        </div>
+      </li>
+      <li class="step">
+        <div class="rail"><span class="node">2</span></div>
+        <div class="body">
+          <div class="tagrow"><h3>决定谁认识谁</h3><span class="tag">Q2</span></div>
+          <ul class="opts">
+            <li><span class="x">✕</span><span>admin 认识各扩展：这就是现状，也就是问题本身</span></li>
+            <li><span class="x">✕</span><span>扩展认识 admin：方向反了，headless Daemon 也得装 admin</span></li>
+            <li><span class="ok">✓</span><span>双方只认识内核，由内核做中转</span></li>
+          </ul>
+        </div>
+      </li>
+      <li class="step">
+        <div class="rail"><span class="node">3</span></div>
+        <div class="body">
+          <div class="tagrow"><h3>页面怎么交付</h3><span class="tag">Q5</span><span class="tag">Q10</span><span class="tag">Q11</span></div>
+          <ul class="opts">
+            <li><span class="x">✕</span><span>iframe：主题、弹窗、高度都要桥接；扩展后端本就有完整权限，只隔离前端收益有限</span></li>
+            <li><span class="x">✕</span><span>声明式 schema：表达力不够，画不出 Trace 轨迹图</span></li>
+            <li><span class="ok">✓</span><span>运行时加载的 ES 模块，页面就是 <code>mount(div, ctx) =&gt; unmount</code>，与框架无关。每个页面打包自己的 React，换来零运行时耦合</span></li>
+          </ul>
+        </div>
+      </li>
+      <li class="step turn">
+        <div class="rail"><span class="node">4</span></div>
+        <div class="body">
+          <div class="tagrow"><h3>第一次别扭：页面契约放哪</h3><span class="tag turn">Q16</span></div>
+          <p>先放进 admin-ui，觉得怪；改到 <code>@sofia/core/panel</code>，还是怪。</p>
+          <p class="insight"><b>根因：接口的形状由调用方定义。</b><code>ChannelDef.deliver</code> 由内核定义，因为内核调用它；浏览器里的 <code>mount(el, ctx)</code> 只有 admin-web 外壳调用，内核从不调用。所以契约归外壳一侧，放进新包 <code>@sofia/panel</code>。</p>
+        </div>
+      </li>
+      <li class="step turn">
+        <div class="rail"><span class="node">5</span></div>
+        <div class="body">
+          <div class="tagrow"><h3>第二次别扭：registerPanel 也一样</h3><span class="tag turn">Q20</span><span class="tag">Q21</span></div>
+          <p>同一原则继续推：<code>registerPanel</code> 的内容内核也从不读。但内核中转仍有两件事只有它能做：扩展与 admin 互不 import；只有内核知道哪个扩展加载成功。于是内核退化成一块不透明的公告板：</p>
+<pre><code><span class="c">// 扩展在 setup 里贴卡片</span>
+sofia.<span class="k">contribute</span>("panel", { routes, page })
+<span class="c">// admin 在 start 时取卡片，只含已加载的扩展</span>
+sofia.host.<span class="k">contributions</span>("panel")
+<span class="c">// @sofia/panel 用声明合并把 kind 加进内核接口</span>
+declare module "@sofia/core" { interface Contributions { panel: PanelDef } }</code></pre>
+          <p>内核代码里不出现 "panel" 这个词。同一扩展重复投递，后者覆盖前者。</p>
+        </div>
+      </li>
+      <li class="step">
+        <div class="rail"><span class="node">6</span></div>
+        <div class="body">
+          <div class="tagrow"><h3>外部审核：概念对了，细节不对</h3><span class="tag">16 + 2 条</span></div>
+          <ul class="opts">
+            <li><span class="x">!</span><span>Vite library 模式不替换 <code>process.env.NODE_ENV</code>，打包进去的 React 在浏览器直接报错</span></li>
+            <li><span class="x">!</span><span><code>new URL("./x.css", import.meta.url)</code> 被内联成 base64，拿不到 CSS 文件</span></li>
+            <li><span class="x">!</span><span>页面真正依赖的是外壳全局类（<code>panel</code>、<code>btn</code>、<code>mono</code>），不是 Tailwind，于是有了公开样式类清单</span></li>
+            <li><span class="x">!</span><span><code>PanelError</code> 是运行时类，jiti 加载的本地扩展拿到另一份实例，改为按 <code>status</code> 字段判断</span></li>
+            <li><span class="x">!</span><span>静态目录若是 <code>~/.sofia</code>，<code>secrets.json</code> 会被托管出去</span></li>
+            <li><span class="x">!</span><span>实施顺序会让中途 typecheck 失败，改成"先建新路，再逐个迁移，三侧一起改"</span></li>
+          </ul>
+        </div>
+      </li>
+    </ol>
+  </section>
+
+  <section>
+    <span class="eyebrow">结果</span>
+    <h2>最终架构</h2>
+    <figure class="wide">
+      <div class="diagram" role="img" aria-label="Panel 机制的包依赖与数据流">
+        <svg viewBox="0 0 760 450" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="arrow" d="M0,0 L10,5 L0,10 z"/></marker>
+            <marker id="am" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="arrow m" d="M0,0 L10,5 L0,10 z"/></marker>
+          </defs>
+          <rect class="box core" x="240" y="16" width="280" height="88" rx="10"/>
+          <text class="t-title" x="380" y="44" text-anchor="middle">@sofia/core</text>
+          <text class="t-line" x="380" y="66" text-anchor="middle">contribute(kind, value)</text>
+          <text class="t-line" x="380" y="86" text-anchor="middle">host.contributions(kind)</text>
+
+          <rect class="box" x="20" y="176" width="240" height="92" rx="10"/>
+          <text class="t-title" x="40" y="204">ext-usage / ext-trace</text>
+          <text class="t-line" x="40" y="228">routes: "GET /report"</text>
+          <text class="t-line" x="40" y="248">page: dist/panel/index.js</text>
+
+          <rect class="box" x="500" y="176" width="240" height="104" rx="10"/>
+          <text class="t-title" x="520" y="204">ext-admin</text>
+          <text class="t-line" x="520" y="228">/api/ext/&lt;name&gt;/*</text>
+          <text class="t-line" x="520" y="248">/panels/&lt;name&gt;/*</text>
+          <text class="t-line" x="520" y="268">GET /api/panels</text>
+
+          <rect class="box sdk" x="20" y="340" width="240" height="96" rx="10"/>
+          <text class="t-title" x="40" y="368">@sofia/panel</text>
+          <text class="t-line" x="40" y="390">PanelDef · PanelPage · ctx</text>
+          <text class="t-line" x="40" y="410">/react · base.css</text>
+
+          <rect class="box" x="500" y="340" width="240" height="96" rx="10"/>
+          <text class="t-title" x="520" y="368">admin-web 外壳</text>
+          <text class="t-line" x="520" y="390">import(entry)</text>
+          <text class="t-line" x="520" y="410">mount(div, ctx)</text>
+
+          <path class="edge" d="M140,176 L140,130 Q140,118 152,118 L250,104" marker-end="url(#a)"/>
+          <text class="t-edge" x="152" y="154">贴卡片 · setup</text>
+          <path class="edge" d="M620,176 L620,130 Q620,118 608,118 L510,104" marker-end="url(#a)"/>
+          <text class="t-edge" x="608" y="154" text-anchor="end">取卡片 · start</text>
+
+          <path class="edge dash" d="M140,268 L140,340" marker-end="url(#am)"/>
+          <text class="t-edge m" x="150" y="310">仅类型</text>
+
+          <path class="edge" d="M620,340 L620,280" marker-end="url(#a)" marker-start="url(#a)"/>
+          <text class="t-edge" x="630" y="314">HTTP / WS</text>
+
+          <path class="edge dash" d="M500,388 L260,388" marker-end="url(#am)"/>
+          <text class="t-edge m" x="380" y="378" text-anchor="middle">实现浏览器契约</text>
+
+          <text class="t-edge m" x="380" y="224" text-anchor="middle">两侧互不 import</text>
+          <path class="edge dash" d="M270,236 L490,236"/>
+        </svg>
+      </div>
+      <figcaption>实线是运行时调用，虚线是类型依赖或契约实现。内核只存卡片，不读卡片内容。</figcaption>
+    </figure>
+
+    <h3>一次请求的完整路径</h3>
+    <ol class="flow">
+      <li><span>ext-usage 在 <code>setup</code> 里调用 <code>contribute("panel", …)</code></span></li>
+      <li><span>所有扩展 setup 结束后内核封口，之后的投递只发 <code>ext_error</code></span></li>
+      <li><span>ext-admin 在 <code>start</code> 时读取、校验，挂上 <code>/api/ext/usage/*</code> 和 <code>/panels/usage/*</code></span></li>
+      <li><span>浏览器请求 <code>/api/panels</code>，把 Panel 拼到内置导航后面</span></li>
+      <li><span>进入 <code>#/p/usage</code>：外壳插入 css，<code>import</code> 页面模块，调用 <code>mount</code></span></li>
+      <li><span>页面用 <code>ctx.api</code> 请求自己的接口，用 <code>ctx.events</code> 订阅 <code>llm_request</code> 自行刷新</span></li>
+    </ol>
+
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>包</th><th>负责</th><th>不负责</th></tr></thead>
+        <tbody>
+          <tr><td>@sofia/core</td><td>收集投递，跟随扩展生命周期</td><td>投递内容的形状与含义</td></tr>
+          <tr><td>@sofia/panel</td><td>Panel 契约和浏览器 SDK</td><td>运行时逻辑（主入口只有类型）</td></tr>
+          <tr><td>ext-admin</td><td>校验、路由、静态托管、安全检查</td><td>任何具体扩展的业务</td></tr>
+          <tr><td>admin-web</td><td>外壳和 <code>ctx</code> 的实现</td><td>任何具体扩展的页面</td></tr>
+          <tr><td>ext-usage / trace</td><td>自己的数据、接口、页面</td><td>被如何展示</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section>
+    <span class="eyebrow">带走</span>
+    <h2>七条原则</h2>
+    <ul class="principles">
+      <li><h3>调用方定义形状</h3><p>谁调用一个接口，谁定义它。觉得放哪都别扭时，先问"这东西到底是谁在用"。</p></li>
+      <li><h3>中间人可以不懂内容</h3><p>内核只按 kind 收集、跟随生命周期。以后加一种卡片，内核不用改。</p></li>
+      <li><h3>先收窄问题</h3><p>只为已存在的使用者设计。Trace 和 Usage 是验证机制的第一批真实使用者。</p></li>
+      <li><h3>留接口，不写未来的代码</h3><p>不做沙箱，但页面只经 <code>ctx</code> 访问后端，以后换 iframe 页面不用改。</p></li>
+      <li><h3>公开契约要显式</h3><p>只有写进清单的样式类才算接口，其余随时可改。</p></li>
+      <li><h3>迁移每一步都可用</h3><p>先建新路再拆旧路，每步结束测试和类型检查都通过。</p></li>
+      <li><h3>设计要经过对抗性审核</h3><p>两轮审核挑出 18 个实现问题。Vite、jiti、浏览器缓存这类具体行为，必须对着代码和文档核实。</p></li>
+    </ul>
+  </section>
+
+  <footer>仓库内对应文档：<code>docs/learning/panel-design-story.md</code> · ADR-0010 · <code>docs/extending.md</code>「给管理工作台加 Panel」 · <code>packages/panel/README.md</code></footer>
+</main>

@@ -1,8 +1,7 @@
 import { useState } from "react"
 import { KeyRound, Plus } from "lucide-react"
 import { write } from "../api"
-import { Dialog, Input, Select, optionsFrom } from "../ui/controls"
-import { Combobox } from "../ui/Picker"
+import { Dialog, Input, Select, optionsFrom, Combobox } from "@sofia/panel/react"
 import { Field, NumberField, Remove, Section } from "./Fields"
 import { providerModels, providerUsage, renameProvider, updateField, without, type Catalog, type EditorProps, type ExtensionInfo, type Model, type Provider, type ProviderSecret, type SecretsStatus } from "./model"
 

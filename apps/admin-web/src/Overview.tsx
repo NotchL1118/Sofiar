@@ -1,4 +1,4 @@
-import { Select, Switch, optionsFrom } from "./ui/controls"
+import { Select, Switch, optionsFrom } from "@sofia/panel/react"
 import { useEffect, useRef, useState } from "react"
 import { Activity, ArrowUpRight, Boxes, CalendarDays, Check, CircleAlert, Clock3, Cpu, Layers3, Pause, Play, Radio, RefreshCw, Trash2 } from "lucide-react"
 import type { useAdmin } from "./useAdmin"

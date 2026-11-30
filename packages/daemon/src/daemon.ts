@@ -47,6 +47,7 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
     const stop = (reason = "stop") => (stopping ??= kernel.stop(reason).finally(release))
     const host: HostAPI = {
       extensions: (): ExtensionInfo[] => [...kernel.extensionInfos(), ...skipped],
+      contributions: (kind) => kernel.contributions(kind),
       readConfig: () => readConfig(home),
       writeConfig: (c) => writeConfig(home, c),
       restart: () => {

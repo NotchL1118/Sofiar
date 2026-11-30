@@ -11,7 +11,6 @@ export interface UsageQueryOptions {
   until?: number
   /** Minutes behind UTC, as returned by Date.getTimezoneOffset(). */
   tzOffsetMin?: number
-  enabled?: boolean
   now?: number
 }
 
@@ -33,7 +32,6 @@ export type UsageByModel = UsageSummary & { provider: string | null; model: stri
 export type UsageBySource = Pick<Totals, "requests" | "failed" | "totalTokens" | "costUsd"> & { source: string }
 
 export interface UsageReport {
-  enabled: boolean
   hasDb: boolean
   range: UsageRange
   summary: UsageSummary
@@ -105,7 +103,7 @@ export function queryUsage(home: string, opts: UsageQueryOptions = {}): UsageRep
   const range = opts.range ?? "7d"
   const path = join(home, "usage.db")
   const report: UsageReport = {
-    enabled: Boolean(opts.enabled), hasDb: existsSync(path), range,
+    hasDb: existsSync(path), range,
     summary: { ...ZERO, cacheHitRate: null, unpriced: 0 }, series: [], byModel: [], bySource: [],
   }
   if (!report.hasDb) return report

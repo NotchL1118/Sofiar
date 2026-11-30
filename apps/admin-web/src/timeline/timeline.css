@@ -118,22 +118,3 @@
   .tl-record-list th:nth-child(2) { width: 91px; }
 }
 .tl-room { min-width: 0; max-width: min(45vw, 280px); }
-
-.tl-trace-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 7px;
-  border-radius: 5px;
-  border: 1px solid var(--border);
-  background: var(--panel);
-  color: var(--accent);
-  font-size: 11px;
-  font-weight: 560;
-  text-decoration: none;
-  margin-left: 4px;
-}
-.tl-trace-link:hover {
-  background: var(--accent-soft);
-  border-color: color-mix(in srgb, var(--accent) 35%, transparent);
-}

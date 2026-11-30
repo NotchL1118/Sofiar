@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react"
 import type { ExtensionInfo, RunInfo, SofiaConfig, SofiaEvent } from "@sofia/core"
+import type { PanelContext, PanelInfo } from "@sofia/panel"
 import { api } from "./api"
 import { isObject, isModelRef } from "./config/model"
 
@@ -11,21 +12,44 @@ export interface EventRow { id: number; event: SofiaEvent }
 const BUFFER_SIZE = 500
 const delay = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms))
 
+function subscribers<T>() {
+  const listeners = new Set<(value: T) => void>()
+  return {
+    subscribe(fn: (value: T) => void) {
+      listeners.add(fn)
+      return () => { listeners.delete(fn) }
+    },
+    publish(value: T) {
+      for (const listener of [...listeners]) {
+        try { listener(value) } catch { /* 一个 Panel 的异常不能中断事件分发。 */ }
+      }
+    },
+  }
+}
+
 export function useAdmin() {
   const [status, setStatus] = useState<Status>()
   const [config, setConfig] = useState<SofiaConfig>()
   const [statusError, setStatusError] = useState("")
   const [configError, setConfigError] = useState("")
   const [updatedAt, setUpdatedAt] = useState<number>()
-  const [connected, setConnected] = useState(false)
+  const [panels, setPanels] = useState<PanelInfo[]>()
+  const [panelsError, setPanelsError] = useState("")
   const [events, setEvents] = useState<EventRow[]>([])
   const [eventVersion, setEventVersion] = useState(0)
-  const [usageVersion, setUsageVersion] = useState(0)
   const sequence = useRef(0)
   const statusRequest = useRef(0)
   const configRequest = useRef(0)
   const socket = useRef<WebSocket | null>(null)
   const restarting = useRef(false)
+  const [eventListeners] = useState(subscribers<SofiaEvent>)
+  const [connectionListeners] = useState(subscribers<boolean>)
+  const [panelEvents] = useState<PanelContext["events"]>(() => ({ subscribe: eventListeners.subscribe }))
+  const [connection] = useState<PanelContext["connection"]>(() => ({
+    get connected() { return socket.current?.readyState === WebSocket.OPEN },
+    subscribe: connectionListeners.subscribe,
+  }))
+  const connected = useSyncExternalStore(connection.subscribe, () => connection.connected)
 
   const loadStatus = useCallback(async () => {
     const id = ++statusRequest.current
@@ -61,12 +85,26 @@ export function useAdmin() {
     void refresh()
     let disposed = false
     let timer: number
-    function connect() {
+    let panelsRequest = 0
+    async function loadPanels() {
+      const id = ++panelsRequest
+      try {
+        const result = await api<PanelInfo[]>("/api/panels", { signal: AbortSignal.timeout(5000) })
+        if (disposed || id !== panelsRequest) return
+        setPanels(result)
+        setPanelsError("")
+      } catch (err) {
+        if (!disposed && id === panelsRequest) setPanelsError(err instanceof Error ? err.message : "页面列表加载失败")
+      }
+    }
+    void loadPanels()
+    function connect(reconnecting = false) {
       const ws = new WebSocket(`${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/api/events`)
       socket.current = ws
       ws.onopen = () => {
         if (disposed) return
-        setConnected(true)
+        connectionListeners.publish(true)
+        if (reconnecting) void loadPanels()
         void refresh()
       }
       ws.onmessage = ({ data }) => {
@@ -74,16 +112,16 @@ export function useAdmin() {
         let event: SofiaEvent
         try { event = JSON.parse(data) } catch { return }
         if (!event || typeof event.type !== "string" || typeof event.at !== "number") return
+        eventListeners.publish(event)
         const row = { id: ++sequence.current, event }
         setEvents((prev) => [...prev.slice(1 - BUFFER_SIZE), row])
         setEventVersion(row.id)
-        if (event.type === "llm_request") setUsageVersion((version) => version + 1)
         if (event.type === "run_start" || event.type === "run_end") void loadStatus()
       }
       ws.onclose = () => {
         if (disposed) return
-        setConnected(false)
-        timer = window.setTimeout(connect, 1500)
+        connectionListeners.publish(false)
+        timer = window.setTimeout(() => connect(true), 1500)
       }
     }
     connect()
@@ -92,7 +130,7 @@ export function useAdmin() {
       window.clearTimeout(timer)
       socket.current?.close()
     }
-  }, [loadStatus, refresh])
+  }, [loadStatus, refresh, connectionListeners, eventListeners])
 
   const activeRun = status?.run?.id
   useEffect(() => {
@@ -125,6 +163,7 @@ export function useAdmin() {
       restarting.current = false
     }
   }, [refresh])
-  return { status, config, statusError, configError, updatedAt, connected, events, eventVersion, usageVersion,
+  return { status, config, statusError, configError, updatedAt, connected, events, eventVersion,
+    panels, panelsError, panelEvents, connection,
     clearEvents: () => setEvents([]), restart, refresh, loadConfig, loadStatus }
 }

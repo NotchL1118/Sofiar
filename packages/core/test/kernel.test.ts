@@ -3,6 +3,10 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { defineExtension, modelRefSchema, type SofiaAPI, validateExtensionConfig } from "../src/index.ts"
 import { deferred, fakeChannel, room, say, setup, tick, userText } from "./harness.ts"
 
+declare module "../src/types.ts" {
+  interface Contributions { testLabel: string }
+}
+
 const main = room("main")
 const group = room("摸鱼小队", "group")
 
@@ -95,6 +99,56 @@ describe("基本流程", () => {
     expect(t.entries().map((e) => e.type)).toEqual(["system", "recall", "signal", "assistant"])
     expect(t.requests[0]!.map((m) => m.role)).toEqual(["system", "user"])
     expect(userText(t.requests[0]!)).toContain("<recall>\n你想起了这些：\n- 他喜欢猫\n</recall>\n\n[main")
+  })
+})
+
+describe("扩展投递", () => {
+  it("setup 可覆盖投递，start hook 与启动后的投递均发 ext_error 并被忽略", async () => {
+    let api!: SofiaAPI
+    let atStart: { ext: string; value: string }[] = []
+    const ext = defineExtension({
+      name: "contributor",
+      setup(sofia) {
+        api = sofia
+        sofia.contribute("testLabel", "first")
+        sofia.contribute("testLabel", "last")
+        sofia.on("start", () => {
+          sofia.contribute("testLabel", "start")
+          atStart = sofia.host.contributions("testLabel")
+        })
+      },
+    })
+    const t = setup({ extensions: [ext] })
+    await t.kernel.start()
+    try {
+      const expected = [{ ext: "contributor", value: "last" }]
+      expect(atStart).toEqual(expected)
+      expect(t.of("ext_error").map((e) => e.ext)).toEqual(["contributor"])
+      api.contribute("testLabel", "late")
+      expect(t.of("ext_error").map((e) => e.ext)).toEqual(["contributor", "contributor"])
+      expect(t.kernel.contributions("testLabel")).toEqual(expected)
+    } finally {
+      await t.kernel.stop()
+    }
+  })
+
+  it("同名的失败记录与成功记录各自过滤", async () => {
+    const failed = defineExtension({
+      name: "shared",
+      setup(sofia) {
+        sofia.contribute("testLabel", "failed")
+        throw new Error("setup failed")
+      },
+    })
+    const loaded = defineExtension({ name: "shared", setup: (s) => s.contribute("testLabel", "loaded") })
+    const t = setup({ extensions: [failed, loaded, loaded] })
+    await t.kernel.start()
+    try {
+      expect(t.kernel.extensionInfos().map((e) => e.status)).toEqual(["error", "loaded", "error"])
+      expect(t.kernel.contributions("testLabel")).toEqual([{ ext: "shared", value: "loaded" }])
+    } finally {
+      await t.kernel.stop()
+    }
   })
 })
 

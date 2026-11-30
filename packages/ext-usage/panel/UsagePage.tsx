@@ -1,9 +1,8 @@
 import { useEffect, useState, type CSSProperties } from "react"
-import { Activity, ArrowUpRight, BarChart3, Boxes, CircleDollarSign, Cpu, Info, Layers3, TriangleAlert } from "lucide-react"
-import type { UsageBucket, UsageRange, UsageReport, UsageSummary } from "@sofia/ext-usage"
-import { api } from "../api"
-import { SegmentedControl } from "../ui/controls"
-import "./usage.css"
+import { Activity, BarChart3, Boxes, CircleDollarSign, Cpu, Layers3, TriangleAlert } from "lucide-react"
+import type { PanelContext } from "@sofia/panel"
+import type { UsageBucket, UsageRange, UsageReport, UsageSummary } from "../src/query"
+import { SegmentedControl } from "@sofia/panel/react"
 
 const ranges = [
   { value: "today", label: "今日" }, { value: "7d", label: "近 7 天" },
@@ -110,7 +109,7 @@ function UsageChart({ series, metric }: { series: UsageBucket[]; metric: Metric 
                 onPointerEnter={(e) => show(bucket.key, e.currentTarget)} onFocus={(e) => show(bucket.key, e.currentTarget)}
                 onClick={(e) => show(bucket.key, e.currentTarget)} onBlur={() => setActive(undefined)}
                 onKeyDown={(e) => { if (e.key === "Escape") setActive(undefined) }}>
-                {metric === "tokens" ? tokenParts.map(({ key }) => <span key={key} className={key} style={{ height: `${bucket[key] / ceiling * 100}%` }} />)
+                {metric === "tokens" ? tokenParts.map(({ key }) => <span key={key} className={`usage-${key}`} style={{ height: `${bucket[key] / ceiling * 100}%` }} />)
                   : <span className="usage-bar" style={{ height: `${metricValue(bucket, metric) / ceiling * 100}%` }} />}
               </button>
             })}
@@ -136,7 +135,7 @@ function Trend({ series }: { series: UsageBucket[] }) {
     <header className="panel-header"><h2><BarChart3 size={17} className="accent-text" />趋势变化</h2>
       <SegmentedControl<Metric> label="趋势指标" options={metrics} value={metric} onChange={setMetric} />
     </header>
-    {metric === "tokens" && <div className="usage-legend">{tokenParts.map(({ key, label }) => <span key={key}><i className={key} />{label}</span>)}</div>}
+    {metric === "tokens" && <div className="usage-legend">{tokenParts.map(({ key, label }) => <span key={key}><i className={`usage-${key}`} />{label}</span>)}</div>}
     <UsageChart key={metric} series={series} metric={metric} />
   </section>
 }
@@ -174,41 +173,44 @@ function Breakdown({ report }: { report: UsageReport }) {
   </div>
 }
 
-export default function Usage({ usageVersion, onExtensions }: { usageVersion: number; onExtensions: () => void }) {
+export default function UsagePage({ ctx }: { ctx: PanelContext }) {
   const [range, setRange] = useState<UsageRange>("7d")
-  const [debouncedVersion, setDebouncedVersion] = useState(usageVersion)
-  const [attempt, setAttempt] = useState(0)
+  const [revision, setRevision] = useState(0)
   const [result, setResult] = useState<UsageReport>()
   const [error, setError] = useState("")
 
   useEffect(() => {
-    const timer = window.setTimeout(() => setDebouncedVersion(usageVersion), 300)
-    return () => window.clearTimeout(timer)
-  }, [usageVersion])
+    let timer: number | undefined
+    const unsubscribe = ctx.events.subscribe((event) => {
+      if (event.type !== "llm_request") return
+      window.clearTimeout(timer)
+      timer = window.setTimeout(() => setRevision((n) => n + 1), 300)
+    })
+    return () => {
+      unsubscribe()
+      window.clearTimeout(timer)
+    }
+  }, [ctx])
 
   useEffect(() => {
     const controller = new AbortController()
-    const path = `/api/usage?range=${range}&tzOffsetMin=${new Date().getTimezoneOffset()}`
+    const path = `/report?range=${range}&tzOffsetMin=${new Date().getTimezoneOffset()}`
     setError("")
-    api<UsageReport>(path, { signal: controller.signal }).then((data) => {
+    ctx.api<UsageReport>(path, { signal: controller.signal }).then((data) => {
       if (!controller.signal.aborted) setResult(data)
     }).catch((err) => {
       if (!controller.signal.aborted) setError(err instanceof Error ? err.message : "连接失败")
     })
     return () => controller.abort()
-  }, [range, debouncedVersion, attempt])
+  }, [ctx, range, revision])
 
   const report = result?.range === range ? result : undefined
   return <div className="usage-page">
     <div className="page-head"><div><h1>用量统计</h1><p>汇总主对话 Turn 与各 Extension 发起的 LLM 请求、Token 消耗与估算费用</p></div>
       <SegmentedControl<UsageRange> label="统计时段" options={ranges} value={range} onChange={setRange} />
     </div>
-    {error && <div className="error-box usage-notice" role="alert">读取用量统计失败 · {error}<button className="btn" onClick={() => setAttempt((n) => n + 1)}>重试</button></div>}
+    {error && <div className="error-box usage-notice" role="alert">读取用量统计失败 · {error}<button className="btn" onClick={() => setRevision((n) => n + 1)}>重试</button></div>}
     {!report && !error && <p className="panel empty-state" role="status">正在读取用量统计…</p>}
-    {report && !report.enabled && <div className="usage-notice usage-disabled">
-      <p><Info size={16} /><span><code>@sofia/ext-usage</code> 尚未启用，启用后将记录新的 LLM 请求。</span></p>
-      <button className="btn" onClick={onExtensions}>前往扩展管理<ArrowUpRight size={14} /></button>
-    </div>}
     {report && (report.hasDb ? <><Summary summary={report.summary} /><Trend series={report.series} /><Breakdown report={report} /></>
       : <div className="panel stream-empty usage-empty"><span className="empty-glyph"><BarChart3 size={22} /></span><strong>暂无用量记录</strong><span>首条 LLM 请求记入后，统计数据将显示在这里。</span></div>)}
   </div>

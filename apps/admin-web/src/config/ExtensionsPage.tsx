@@ -3,7 +3,7 @@ import { ArrowDown, ArrowUp, Plus } from "lucide-react"
 import { AddName, Field, Remove, Section } from "./Fields"
 import { isObject, moveExtension, pretty, updateField, isModelSchema, extensionDetails, type Catalog, type Config, type EditorProps, type Extension, type ExtensionInfo, type ProviderSecret, type Schema } from "./model"
 
-import { Dialog, Input, NumberInput, Select, Switch } from "../ui/controls"
+import { Dialog, Input, NumberInput, Select, Switch } from "@sofia/panel/react"
 import { ExtensionModel } from "./Models"
 
 type ReportInvalid = (id: string, invalid: boolean) => void

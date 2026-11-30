@@ -8,7 +8,7 @@ export class HttpError extends Error {
   }
 }
 
-export async function readBody(req: IncomingMessage): Promise<unknown> {
+export async function readBody(req: IncomingMessage, allowEmpty = false): Promise<unknown> {
   const chunks: Buffer[] = []
   let size = 0
   for await (const chunk of req) {
@@ -16,6 +16,7 @@ export async function readBody(req: IncomingMessage): Promise<unknown> {
     if (size > 2_000_000) throw new HttpError(413, "body too large")
     chunks.push(chunk as Buffer)
   }
+  if (allowEmpty && !size) return undefined
   try {
     return JSON.parse(Buffer.concat(chunks).toString("utf8"))
   } catch {

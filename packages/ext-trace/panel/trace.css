@@ -43,7 +43,7 @@
   color: var(--muted);
 }
 
-.trace-room-filter .ui-trigger {
+.trace-room-filter button[role="combobox"] {
   width: 100%;
   font-size: 12px;
   padding: 5px 8px;
@@ -98,7 +98,7 @@
   background: var(--subtle);
 }
 
-.trace-run-item.active {
+.trace-run-item.trace-active {
   background: var(--accent-soft);
   border-color: color-mix(in srgb, var(--accent) 30%, transparent);
 }
@@ -176,7 +176,7 @@
   color: var(--text);
 }
 
-.trace-toggle.active {
+.trace-toggle.trace-active {
   background: var(--accent-soft);
   border-color: color-mix(in srgb, var(--accent) 35%, transparent);
   color: var(--accent);
@@ -247,7 +247,7 @@
   user-select: none;
 }
 
-.trace-minimap.has-timing {
+.trace-minimap.trace-has-timing {
   container-type: inline-size;
   display: grid;
   grid-template-columns: 28px minmax(0, 1fr) minmax(68px, max-content) minmax(24px, max-content) minmax(34px, max-content);
@@ -255,7 +255,7 @@
 }
 
 .trace-minimap-head,
-.trace-minimap.has-timing .trace-minimap-row {
+.trace-minimap.trace-has-timing .trace-minimap-row {
   grid-column: 1 / -1;
 }
 
@@ -276,7 +276,7 @@
   font-weight: 640;
 }
 
-.trace-minimap.has-timing .trace-minimap-row {
+.trace-minimap.trace-has-timing .trace-minimap-row {
   grid-template-columns: subgrid;
   column-gap: inherit;
 }
@@ -321,11 +321,11 @@
 }
 
 .trace-minimap-stats-head,
-.trace-minimap-stats.is-empty {
+.trace-minimap-stats.trace-is-empty {
   font: 11px/1.45 var(--font-body);
 }
 
-.trace-minimap-stats.is-empty {
+.trace-minimap-stats.trace-is-empty {
   display: block;
 }
 
@@ -334,11 +334,11 @@
 .trace-minimap-row[data-track="tool"] { --track-color: #d68b38; }
 .trace-minimap-row[data-track="system"] { --track-color: #6495a8; }
 
-.trace-minimap-row.is-leading .trace-minimap-stats {
+.trace-minimap-row.trace-is-leading .trace-minimap-stats {
   background: color-mix(in srgb, var(--track-color) 14%, transparent);
 }
 
-.trace-minimap-row.is-leading .trace-minimap-stats strong {
+.trace-minimap-row.trace-is-leading .trace-minimap-stats strong {
   color: color-mix(in srgb, var(--track-color) 50%, var(--text));
   font-size: 15px;
   font-weight: 700;
@@ -380,7 +380,7 @@ button.trace-minimap-stats:hover {
   opacity: 1;
 }
 
-.trace-minimap-bar.is-point {
+.trace-minimap-bar.trace-is-point {
   top: 1.5px;
   width: 8px;
   height: 8px;
@@ -393,7 +393,7 @@ button.trace-minimap-stats:hover {
   z-index: 3;
 }
 
-.trace-minimap-bar.is-selected {
+.trace-minimap-bar.trace-is-selected {
   opacity: 1;
   outline: 1.5px solid var(--text);
   outline-offset: 0.5px;
@@ -401,21 +401,21 @@ button.trace-minimap-stats:hover {
 }
 
 /* Color tokens for badges and minimap bars */
-.trace-minimap-bar.kind-system { background: #7d8b96; }
-.trace-minimap-bar.kind-signal { background: #4f7de8; }
-.trace-minimap-bar.kind-recall { background: #3ea56e; }
-.trace-minimap-bar.kind-queue { background: #5a9186; }
-.trace-minimap-bar.kind-assistant { background: #9b6fd6; }
-.trace-minimap-bar.kind-ext_llm {
+.trace-minimap-bar.trace-kind-system { background: #7d8b96; }
+.trace-minimap-bar.trace-kind-signal { background: #4f7de8; }
+.trace-minimap-bar.trace-kind-recall { background: #3ea56e; }
+.trace-minimap-bar.trace-kind-queue { background: #5a9186; }
+.trace-minimap-bar.trace-kind-assistant { background: #9b6fd6; }
+.trace-minimap-bar.trace-kind-ext_llm {
   background: color-mix(in srgb, #9b6fd6 38%, var(--panel));
   box-shadow: inset 0 0 0 1px #9b6fd6;
 }
-.trace-minimap-bar.kind-tool { background: #d68b38; }
-.trace-minimap-bar.kind-delivery { background: #3b9c8e; }
-.trace-minimap-bar.kind-compaction { background: #3f8db3; }
-.trace-minimap-bar.kind-hook { background: #6495a8; }
-.trace-minimap-bar.kind-error,
-.trace-minimap-bar.is-error { background: var(--danger); }
+.trace-minimap-bar.trace-kind-tool { background: #d68b38; }
+.trace-minimap-bar.trace-kind-delivery { background: #3b9c8e; }
+.trace-minimap-bar.trace-kind-compaction { background: #3f8db3; }
+.trace-minimap-bar.trace-kind-hook { background: #6495a8; }
+.trace-minimap-bar.trace-kind-error,
+.trace-minimap-bar.trace-is-error { background: var(--danger); }
 
 /* ── Split Body: List + Right Drawer ───────────────────── */
 
@@ -426,7 +426,7 @@ button.trace-minimap-stats:hover {
   grid-template-columns: minmax(0, 1fr);
 }
 
-.trace-split.has-inspector {
+.trace-split.trace-has-inspector {
   grid-template-columns: minmax(0, 1.15fr) minmax(320px, 0.85fr);
 }
 
@@ -471,7 +471,7 @@ button.trace-minimap-stats:hover {
   background: var(--subtle);
 }
 
-.trace-row.active {
+.trace-row.trace-active {
   background: color-mix(in srgb, var(--accent) 11%, var(--panel));
   border-left-color: var(--accent);
 }
@@ -519,43 +519,43 @@ button.trace-minimap-stats:hover {
   white-space: nowrap;
 }
 
-.trace-badge.kind-system { background: color-mix(in srgb, #7d8b96 18%, transparent); color: #6a7985; }
-.trace-badge.kind-signal { background: color-mix(in srgb, #4f7de8 18%, transparent); color: #3c69d4; }
-.trace-badge.kind-recall { background: color-mix(in srgb, #3ea56e 18%, transparent); color: #2a8a56; }
-.trace-badge.kind-queue { background: color-mix(in srgb, #5a9186 18%, transparent); color: #457a70; }
-.trace-badge.kind-assistant { background: color-mix(in srgb, #9b6fd6 18%, transparent); color: #7e52bd; }
-.trace-badge.kind-ext_llm {
+.trace-badge.trace-kind-system { background: color-mix(in srgb, #7d8b96 18%, transparent); color: #6a7985; }
+.trace-badge.trace-kind-signal { background: color-mix(in srgb, #4f7de8 18%, transparent); color: #3c69d4; }
+.trace-badge.trace-kind-recall { background: color-mix(in srgb, #3ea56e 18%, transparent); color: #2a8a56; }
+.trace-badge.trace-kind-queue { background: color-mix(in srgb, #5a9186 18%, transparent); color: #457a70; }
+.trace-badge.trace-kind-assistant { background: color-mix(in srgb, #9b6fd6 18%, transparent); color: #7e52bd; }
+.trace-badge.trace-kind-ext_llm {
   background: color-mix(in srgb, #9b6fd6 10%, transparent);
   color: #7e52bd;
   box-shadow: inset 0 0 0 1px color-mix(in srgb, #9b6fd6 45%, transparent);
 }
-.trace-badge.kind-tool { background: color-mix(in srgb, #d68b38 20%, transparent); color: #b56d1c; }
-.trace-badge.kind-delivery { background: color-mix(in srgb, #3b9c8e 18%, transparent); color: #267d70; }
-.trace-badge.kind-compaction { background: color-mix(in srgb, #3f8db3 18%, transparent); color: #2c7498; }
-.trace-badge.kind-hook { background: color-mix(in srgb, #6495a8 18%, transparent); color: #4d7c8f; }
-.trace-badge.kind-error,
-.trace-badge.is-error { background: color-mix(in srgb, var(--danger) 16%, transparent); color: var(--danger); }
+.trace-badge.trace-kind-tool { background: color-mix(in srgb, #d68b38 20%, transparent); color: #b56d1c; }
+.trace-badge.trace-kind-delivery { background: color-mix(in srgb, #3b9c8e 18%, transparent); color: #267d70; }
+.trace-badge.trace-kind-compaction { background: color-mix(in srgb, #3f8db3 18%, transparent); color: #2c7498; }
+.trace-badge.trace-kind-hook { background: color-mix(in srgb, #6495a8 18%, transparent); color: #4d7c8f; }
+.trace-badge.trace-kind-error,
+.trace-badge.trace-is-error { background: color-mix(in srgb, var(--danger) 16%, transparent); color: var(--danger); }
 
-:root[data-theme="dark"] .trace-badge.kind-system { color: #b5c3ce; }
-:root[data-theme="dark"] .trace-badge.kind-signal { color: #8ab0ff; }
-:root[data-theme="dark"] .trace-badge.kind-recall { color: #74d9a3; }
-:root[data-theme="dark"] .trace-badge.kind-assistant,
-:root[data-theme="dark"] .trace-badge.kind-ext_llm { color: #c7a6f7; }
-:root[data-theme="dark"] .trace-badge.kind-tool { color: #f0b469; }
-:root[data-theme="dark"] .trace-badge.kind-delivery { color: #76d4c6; }
-:root[data-theme="dark"] .trace-badge.kind-compaction { color: #80c4e6; }
-:root[data-theme="dark"] .trace-badge.kind-hook { color: #9ac5d6; }
+:root[data-theme="dark"] .trace-badge.trace-kind-system { color: #b5c3ce; }
+:root[data-theme="dark"] .trace-badge.trace-kind-signal { color: #8ab0ff; }
+:root[data-theme="dark"] .trace-badge.trace-kind-recall { color: #74d9a3; }
+:root[data-theme="dark"] .trace-badge.trace-kind-assistant,
+:root[data-theme="dark"] .trace-badge.trace-kind-ext_llm { color: #c7a6f7; }
+:root[data-theme="dark"] .trace-badge.trace-kind-tool { color: #f0b469; }
+:root[data-theme="dark"] .trace-badge.trace-kind-delivery { color: #76d4c6; }
+:root[data-theme="dark"] .trace-badge.trace-kind-compaction { color: #80c4e6; }
+:root[data-theme="dark"] .trace-badge.trace-kind-hook { color: #9ac5d6; }
 
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .trace-badge.kind-system { color: #b5c3ce; }
-  :root:not([data-theme="light"]) .trace-badge.kind-signal { color: #8ab0ff; }
-  :root:not([data-theme="light"]) .trace-badge.kind-recall { color: #74d9a3; }
-  :root:not([data-theme="light"]) .trace-badge.kind-assistant,
-  :root:not([data-theme="light"]) .trace-badge.kind-ext_llm { color: #c7a6f7; }
-  :root:not([data-theme="light"]) .trace-badge.kind-tool { color: #f0b469; }
-  :root:not([data-theme="light"]) .trace-badge.kind-delivery { color: #76d4c6; }
-  :root:not([data-theme="light"]) .trace-badge.kind-compaction { color: #80c4e6; }
-  :root:not([data-theme="light"]) .trace-badge.kind-hook { color: #9ac5d6; }
+  :root:not([data-theme="light"]) .trace-badge.trace-kind-system { color: #b5c3ce; }
+  :root:not([data-theme="light"]) .trace-badge.trace-kind-signal { color: #8ab0ff; }
+  :root:not([data-theme="light"]) .trace-badge.trace-kind-recall { color: #74d9a3; }
+  :root:not([data-theme="light"]) .trace-badge.trace-kind-assistant,
+  :root:not([data-theme="light"]) .trace-badge.trace-kind-ext_llm { color: #c7a6f7; }
+  :root:not([data-theme="light"]) .trace-badge.trace-kind-tool { color: #f0b469; }
+  :root:not([data-theme="light"]) .trace-badge.trace-kind-delivery { color: #76d4c6; }
+  :root:not([data-theme="light"]) .trace-badge.trace-kind-compaction { color: #80c4e6; }
+  :root:not([data-theme="light"]) .trace-badge.trace-kind-hook { color: #9ac5d6; }
 }
 
 /* ── Right Detail Inspector Drawer ─────────────────────── */
@@ -613,7 +613,7 @@ button.trace-minimap-stats:hover {
   color: var(--text);
 }
 
-.trace-inspector-tabs button.active {
+.trace-inspector-tabs button.trace-active {
   color: var(--accent);
   border-bottom-color: var(--accent);
 }
@@ -792,7 +792,7 @@ button.trace-minimap-stats:hover {
     border-bottom: 1px solid var(--border);
     max-height: 220px;
   }
-  .trace-split.has-inspector {
+  .trace-split.trace-has-inspector {
     grid-template-columns: 1fr;
   }
   .trace-inspector {

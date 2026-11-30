@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { Plus } from "lucide-react"
-import { Combobox } from "../ui/Picker"
+import { Combobox } from "@sofia/panel/react"
 import { NumberField, Remove, Section } from "./Fields"
 import { providerChoices, providerModels, type Catalog, updateField, without, type Budget, type EditorProps, type Kernel as KernelConfig, type ProviderSecret } from "./model"
 

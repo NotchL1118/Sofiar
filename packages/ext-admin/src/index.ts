@@ -3,17 +3,16 @@
  * 监听 127.0.0.1，提供 HTTP API + 事件流 WebSocket，并托管 apps/admin-web 的静态文件。
  * 接口清单见 apps/admin-web/README.md。
  */
-import { existsSync, readFileSync, statSync } from "node:fs"
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs"
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http"
 import { createRequire } from "node:module"
 import { dirname, extname, join, normalize, resolve, sep } from "node:path"
-import { DatabaseSync } from "node:sqlite"
 import { defineExtension, type RunInfo, type SofiaConfig } from "@sofia/core"
-import { queryUsage } from "@sofia/ext-usage"
 import { type WebSocket, WebSocketServer } from "ws"
 import { getCatalog } from "./catalog.ts"
 import { listSecrets, readPersona, updateSecrets, writePersona } from "./home-files.ts"
 import { HttpError, readBody } from "./http.ts"
+import { Panels } from "./panels.ts"
 import { queryTimeline, timelineMeta } from "./timeline.ts"
 
 export interface AdminConfig {
@@ -59,6 +58,7 @@ export default defineExtension<AdminConfig>({
     const bundledDist = config.staticDir === undefined ? join(staticRoot, "dist") : undefined
     const hosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`])
     const sockets = new Set<WebSocket>()
+    let panels: Panels
     let lastStartedRun: RunInfo | undefined
 
     /** 只接受发往本机地址、且（若带 Origin）来自管理页自身的请求：挡住别的网页的跨站请求与 DNS 重绑定。 */
@@ -71,34 +71,20 @@ export default defineExtension<AdminConfig>({
     const num = (v: string | null) => (v !== null && v !== "" && Number.isFinite(Number(v)) ? Number(v) : undefined)
     const list = (v: string | null) => (v ? v.split(",").filter(Boolean) : undefined)
 
-    function queryTrace(q: URLSearchParams): unknown[] {
-      const path = join(sofia.home, "trace.db")
-      if (!existsSync(path)) return []
-      const db = new DatabaseSync(path, { readOnly: true })
-      try {
-        const where: string[] = []
-        const params: (string | number)[] = []
-        const since = num(q.get("since"))
-        const until = num(q.get("until"))
-        const kinds = list(q.get("kinds"))
-        if (since !== undefined) (where.push("at >= ?"), params.push(since))
-        if (until !== undefined) (where.push("at <= ?"), params.push(until))
-        if (q.get("runId")) (where.push("run_id = ?"), params.push(q.get("runId")!))
-        if (kinds) (where.push(`kind IN (${kinds.map(() => "?").join(",")})`), params.push(...kinds))
-        const limit = Math.min(Math.max(num(q.get("limit")) ?? 2000, 1), 20000)
-        const rows = db
-          .prepare(`SELECT * FROM events ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY seq DESC LIMIT ?`)
-          .all(...params, limit) as any[]
-        return rows.reverse().map((r) => ({ ...r, data: r.data ? JSON.parse(r.data) : null }))
-      } finally {
-        db.close()
-      }
-    }
-
     async function api(req: IncomingMessage, url: URL): Promise<unknown> {
       const route = `${req.method} ${url.pathname}`
       const q = url.searchParams
+      if (url.pathname.startsWith("/api/ext/")) {
+        const handler = panels.routes.get(route)
+        if (!handler) throw new HttpError(404, `no route: ${route}`)
+        const method = req.method!
+        const path = url.pathname.slice(url.pathname.indexOf("/", "/api/ext/".length))
+        const body = method === "GET" || method === "HEAD" ? undefined : await readBody(req, true)
+        return (await handler({ method, path, query: q, body })) ?? null
+      }
       switch (route) {
+        case "GET /api/panels":
+          return panels.list()
         case "GET /api/status":
           return { run: sofia.currentRun() ?? null, extensions: sofia.host.extensions().map((e) => ({ name: e.name, status: e.status })) }
         case "GET /api/extensions":
@@ -150,35 +136,19 @@ export default defineExtension<AdminConfig>({
         }
         case "GET /api/timeline/meta":
           return timelineMeta(sofia, lastStartedRun)
-        case "GET /api/trace":
-          return queryTrace(q)
-        case "GET /api/usage": {
-          const range = q.get("range") ?? "7d"
-          if (range !== "today" && range !== "7d" && range !== "30d" && range !== "all") {
-            throw new HttpError(400, "range must be today, 7d, 30d or all")
-          }
-          return queryUsage(sofia.home, {
-            range,
-            since: num(q.get("since")),
-            until: num(q.get("until")),
-            tzOffsetMin: num(q.get("tzOffsetMin")),
-            enabled: sofia.host.extensions().some((e) => e.name === "usage" && e.status === "loaded"),
-          })
-        }
         default:
           throw new HttpError(404, `no route: ${route}`)
       }
     }
 
-    function serveStatic(res: ServerResponse, pathname: string): void {
-      const decoded = decodeURIComponent(pathname)
-      const rel = normalize(decoded === "/" ? "/index.html" : decoded)
-      const staticDir = bundledDist && existsSync(join(bundledDist, "index.html")) ? bundledDist : staticRoot
+    function serveStatic(res: ServerResponse, decoded: string, staticDir: string, spa: boolean): void {
+      const rel = normalize(spa && decoded === "/" ? "/index.html" : decoded)
       let file = join(staticDir, rel)
-      if (extname(decoded) === "" && !decoded.startsWith("/api/") && !decoded.includes("..") && (!existsSync(file) || !statSync(file).isFile())) {
+      if (spa && extname(decoded) === "" && !decoded.startsWith("/api/") && !decoded.includes("..") && (!existsSync(file) || !statSync(file).isFile())) {
         file = join(staticDir, "index.html")
       }
-      if (!file.startsWith(staticDir + sep) || !existsSync(file) || !statSync(file).isFile() || !(extname(file) in MIME) || rel.endsWith("package.json")) {
+      if (!file.startsWith(staticDir + sep) || !statSync(file, { throwIfNoEntry: false })?.isFile() ||
+        !(extname(file) in MIME) || rel.endsWith("package.json") || (!spa && !realpathSync(file).startsWith(staticDir + sep))) {
         res.writeHead(404, { "content-type": "text/plain" }).end("not found")
         return
       }
@@ -192,18 +162,33 @@ export default defineExtension<AdminConfig>({
         const target = req.url ?? "/"
         // URL.parse 会消去 .. 段，须在规范化前检查原始路径。
         const rawPath = target.split(/[?#]/, 1)[0]!
-        if (decodeURIComponent(rawPath).split(/[/\\]/).includes("..")) throw new HttpError(404, "not found")
+        let decoded: string
+        try {
+          decoded = decodeURIComponent(rawPath)
+        } catch {
+          throw new HttpError(400, "invalid URL")
+        }
+        if (decoded.split(/[/\\]/).includes("..")) throw new HttpError(404, "not found")
         const url = URL.parse(target, `http://${req.headers.host}`)
         if (!url) throw new HttpError(400, "invalid URL")
         if (!url.pathname.startsWith("/api/")) {
           if (req.method !== "GET" && req.method !== "HEAD") return void res.writeHead(405).end()
-          return serveStatic(res, url.pathname)
+          if (decoded === "/panels" || decoded.startsWith("/panels/")) {
+            const [, , name, ...file] = decoded.split("/")
+            const root = panels.root(name ?? "")
+            if (!root) throw new HttpError(404, "not found")
+            return serveStatic(res, file.join("/"), root, false)
+          }
+          const staticDir = bundledDist && existsSync(join(bundledDist, "index.html")) ? bundledDist : staticRoot
+          return serveStatic(res, decoded, staticDir, true)
         }
         const body = JSON.stringify(await api(req, url), withoutImages)
         res.writeHead(200, { "content-type": MIME[".json"]!, "cache-control": "no-store" }).end(body)
       } catch (e) {
-        const status = e instanceof HttpError ? e.status : e instanceof URIError ? 400 : 500
-        res.writeHead(status, { "content-type": MIME[".json"]! }).end(JSON.stringify({ error: e instanceof Error ? e.message : String(e) }))
+        const code = e && typeof e === "object" && "status" in e ? e.status : undefined
+        const status = typeof code === "number" && Number.isInteger(code) && code >= 200 && code <= 599 ? code : 500
+        const message = e && typeof e === "object" && "message" in e ? String(e.message) : String(e)
+        res.writeHead(status, { "content-type": MIME[".json"]! }).end(JSON.stringify({ error: message }))
       }
     })
 
@@ -229,6 +214,7 @@ export default defineExtension<AdminConfig>({
     })
 
     sofia.on("start", async () => {
+      panels = new Panels(sofia.host.contributions("panel"), sofia.home, sofia.log.warn)
       await new Promise<void>((done) => {
         server.once("error", (e) => {
           sofia.log.error(`cannot listen on 127.0.0.1:${port}: ${e.message}`)

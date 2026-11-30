@@ -4,7 +4,7 @@ import { join } from "node:path"
 import { DatabaseSync } from "node:sqlite"
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai"
 import { defineExtension } from "@sofia/core"
-import { expect, it } from "vitest"
+import { assert, expect, it } from "vitest"
 import { fakeChannel, room, say, setup } from "../../core/test/harness.ts"
 import trace from "../src/index.ts"
 
@@ -77,4 +77,34 @@ it("recordPayloads: false 时仅记录元信息，不含消息与工具内容", 
   const extLlm = JSON.parse(rows.filter((r) => r.kind === "llm_request")[2].data)
   expect(extLlm.message).toBeUndefined()
   expect(JSON.stringify(rows)).not.toContain("秘密")
+})
+
+it("Panel 事件按 kinds、runId 和起止时间筛选，最近的 limit 条按 seq 升序返回", async () => {
+  const t = setup({ extensions: [trace] })
+  await t.kernel.start()
+  try {
+    const panel = t.kernel.contributions("panel").find(({ ext }) => ext === "trace")
+    const handler = panel?.value.routes?.["GET /events"]
+    assert(handler, "trace contributes GET /events")
+    const events = (search: string) => handler({ method: "GET", path: "/events", query: new URLSearchParams(search), body: undefined })
+    for (const [id, at] of [["first", 100], ["second", 200]] as const) {
+      const run = { id, startedAt: at }
+      t.kernel.events.emit({ type: "run_start", at, runId: id, run, signals: 1 })
+      t.kernel.events.emit({ type: "log", at: at + 1, runId: id, ext: "test", level: "info", message: id })
+      t.kernel.events.emit({ type: "run_end", at: at + 2, runId: id, run, status: "ok" })
+    }
+    expect(await events("kinds=run_start,run_end")).toMatchObject([
+      { kind: "run_start", run_id: "first" }, { kind: "run_end", run_id: "first" },
+      { kind: "run_start", run_id: "second" }, { kind: "run_end", run_id: "second" },
+    ])
+    expect(await events("runId=first&limit=2")).toMatchObject([
+      { kind: "log", data: { message: "first" } }, { kind: "run_end", data: { status: "ok" } },
+    ])
+    expect(await events("kinds=run_start,run_end&since=102&until=200")).toMatchObject([
+      { at: 102, kind: "run_end" }, { at: 200, kind: "run_start" },
+    ])
+    expect(await events("since=99999999999999")).toEqual([])
+  } finally {
+    await t.kernel.stop()
+  }
 })

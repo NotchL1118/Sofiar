@@ -12,9 +12,9 @@ Sofia 是一个**长期运行的个人陪伴 Agent**：一个人格、一条永�
 设计原则：
 
 1. **如无必要，勿增实体。** 每个概念都必须有不可替代的职责。
-2. **内核极简。** 内核只负责：Queue 与调度、Signal 渲染、Timeline 持久化、Agent Loop 封装、Compaction 的触发与记账、Hook 分发。**内核没有任何"功能"**——人设、记忆、压缩策略、Channel、观测、管理界面全部是 Extension。
+2. **内核极简。** 内核只负责：Queue 与调度、Signal 渲染、Timeline 持久化、Agent Loop 封装、Compaction 的触发与记账、Hook 分发、按扩展收集投递。**内核没有任何"功能"**——人设、记忆、压缩策略、Channel、观测、管理界面全部是 Extension。
 3. **所有扩展都通过 Extension 接入。** Channel 只是"注册了 Channel 的 Extension"。
-4. **内核定义形状，Extension 适配形状**（依赖倒置）。
+4. **调用方定义接口形状。** 内核定义自己调用的 Hook、Channel 等接口，管理工作台的 Panel 契约由 `@sofia/panel` 定义。
 5. **稳定的放 Section，每次变的放 user 消息**（保护 prompt cache）。
 
 ---
@@ -34,7 +34,7 @@ Sofia 是一个**长期运行的个人陪伴 Agent**：一个人格、一条永�
                                          Timeline (timeline.db)
                                                │ 只读事件流
                                                ▼
-                                         Trace (trace.db) ─► 管理页 Trace 轨迹
+                                         Trace (trace.db) ─► ext-trace 的 Panel
 ```
 
 | 概念 | 一句话 | 归属 |
@@ -52,6 +52,7 @@ Sofia 是一个**长期运行的个人陪伴 Agent**：一个人格、一条永�
 | Notice | 内核写入的旁白（Run 失败/中断） | 内核 |
 | Compaction | 用摘要替换最旧的工作上下文 | 触发/记账在内核，摘要策略在 Extension |
 | Trace | 可选的行为观测记录 | Extension |
+| Panel | Extension 提供给管理工作台的一组接口和可选的一个页面 | Extension 提供，工作台加载 |
 | ModelRef | 按 provider 和模型 ID 指定模型，可选思考强度 | 配置 |
 
 **关键约束（ADR-0001）**：同一时刻至多一个 Run；所有 Room 共享同一 Timeline。
@@ -73,23 +74,24 @@ Sofia 是一个**长期运行的个人陪伴 Agent**：一个人格、一条永�
 
 ```
 packages/
-  core/             内核：Queue、调度、渲染、Timeline、Agent 封装、Hook、SofiaAPI 类型（对外唯一类型来源）
+  core/             内核：Queue、调度、渲染、Timeline、Agent 封装、Hook、SofiaAPI 类型
   daemon/           入口：读取配置、加载扩展（jiti）、监督重启、CLI
+  panel/            Panel 契约、React 适配器、共享组件与样式
   ext-persona/      人设 Section
   ext-compaction/   官方 LLM 摘要压缩
   ext-memory-md/    默认记忆（memory.md）
-  ext-trace/        Trace 写入 trace.db
-  ext-usage/        LLM 用量与费用账本（写入与聚合查询 usage.db）
+  ext-trace/        trace.db 的写入与查询、Trace 轨迹 Panel
+  ext-usage/        usage.db 的写入与聚合查询、用量统计 Panel
   ext-heartbeat/    定时/空闲产生 internal Signal
   ext-telegram/     Telegram Channel
   ext-desktop/      Desktop Channel（含 WebSocket 服务端）
-  ext-admin/        管理 HTTP/WS 接口 + 托管 admin-web 静态文件
+  ext-admin/        管理 HTTP/WS 接口、Panel 路由、工作台与 Panel 静态文件
 apps/
   desktop/          Electron + Live2D 客户端
-  admin-web/        管理页前端（配置表单、扩展管理、Trace 轨迹）
+  admin-web/        工作台外壳、内置管理页面、Panel 导航与加载
 ```
 
-v1 不拆独立 `sdk` 包；扩展作者从 `@sofia/core` 引类型。
+v1 沿用各包的公开入口，不拆独立 `sdk` 包。扩展作者从 `@sofia/core` 引用内核接口，从 `@sofia/panel` 引用 Panel 契约类型。
 
 ### 2.3 数据目录（默认 `~/.sofia/`，可用 `SOFIA_HOME` 覆盖）
 
@@ -415,6 +417,8 @@ export default defineExtension({
 ### 8.2 SofiaAPI
 
 ```ts
+interface Contributions {}   // 读取方通过 TypeScript 声明合并定义各 kind 的值类型
+
 interface SofiaAPI<Config = unknown> {
   readonly name: string
   readonly config: Config                    // 已按 configSchema 校验
@@ -426,6 +430,7 @@ interface SofiaAPI<Config = unknown> {
   on<E extends HookName>(event: E, handler: HookHandler<E>): () => void
   readonly events: { subscribe(fn: (e: SofiaEvent) => void): () => void }  // 只读事件流
 
+  contribute<K extends keyof Contributions>(kind: K, value: Contributions[K]): void
   registerChannel(def: ChannelDef): void
   registerTool(tool: AgentTool<any>): { name: string; unregister(): void }   // name 为加前缀后的全名
   registerSection(name: string, provider: SectionProvider): () => void
@@ -441,6 +446,7 @@ interface SofiaAPI<Config = unknown> {
 
   readonly host: {                           // 供 admin 等使用的进程内管理接口
     extensions(): ExtensionInfo[]            // 名称、状态、schema、配置
+    contributions<K extends keyof Contributions>(kind: K): { ext: string; value: Contributions[K] }[]
     readConfig(): SofiaConfig
     writeConfig(c: SofiaConfig): void        // 校验后写 config.json
     restart(): void                          // 整体重启（v1 不做单扩展热重载）
@@ -455,6 +461,10 @@ interface ChannelDef {                                  // Channel id = 扩展�
   onRunError?(room: RoomRef, error: Error): void
 }
 ```
+
+扩展在 `setup` 阶段投递，同一扩展对同一 kind 的最后一次投递生效。所有扩展完成 `setup` 后，内核在 system 状态对齐与 `start` hook 之前封存投递。此后调用 `contribute` 会触发 `ext_error`，已收集的值保持不变。
+
+内核按每条扩展加载记录保存投递，值的校验交给读取方。`host.contributions(kind)` 只返回状态为 `loaded` 的记录，按配置顺序排列，再接 Daemon 追加的 `extraExtensions`。重启会重新收集。未启用管理工作台时，扩展仍可正常投递并独立运行。
 
 ### 8.3 Hook 清单
 
@@ -627,24 +637,30 @@ CREATE TABLE events (seq INTEGER PRIMARY KEY, at INTEGER, kind TEXT, run_id TEXT
 
 默认记录完整消息与工具内容（`recordPayloads` 默认 `true`，可配置 `recordPayloads: false` 仅记元信息；图片数据始终不记）。流式增量（`message_update`、`tool_execution_update`）不记。写入失败只打日志。
 
+ext-trace 的 Panel 提供 `GET /api/ext/trace/events`，从 `trace.db` 按 Run、事件种类或时间范围查询事件。左栏按 Run 开始时的浏览器本地日期分组，按开始时间升序排列，默认定位到底部最新的 Run。右侧按事件顺序展示所选 Run 的执行步骤，可按 Turn 阅读、在四轨时间轨中选择步骤并查看详情。
+
+时间轨默认按耗时绘制，右侧按轨道汇总已计时步骤的耗时和次数，突出累计耗时最长的轨道。占比用轨道累计耗时除以 Run 总耗时。并行或嵌套执行的步骤分别计时，占比之和可能超过 100%。搜索步骤、折叠 Hook 或调度细节时保留所选 Run 的汇总。
+
 ### 10.8 ext-admin 与 apps/admin-web
 
-- ext-admin 监听 `127.0.0.1:<port>`（默认 47820），通过 HTTP 和 WebSocket 提供本地管理接口。管理页使用 Vite、React 19、TypeScript、Tailwind CSS、Radix UI 与 Lucide，运行 `pnpm --filter @sofia/admin-web build` 生成 `apps/admin-web/dist/`。
-- 扩展通过 `@sofia/admin-web/package.json` 定位静态资源，优先托管包内的 `dist/`。也可用 `staticDir` 指定静态目录。包根目录保留 Vite 的源码入口。开发时通过 Vite 将 `/api` 的 HTTP 和 WebSocket 请求代理到开发数据目录的 Daemon。
+- ext-admin 监听 `127.0.0.1:<port>`（默认 47820），通过 HTTP 和 WebSocket 提供本地管理接口。管理页使用 Vite、React 19、TypeScript、Tailwind CSS、Radix UI 与 Lucide，根目录运行 `pnpm build` 会构建工作台与官方 Panel，工作台产物在 `apps/admin-web/dist/`。
+- 扩展通过 `@sofia/admin-web/package.json` 定位静态资源，优先托管包内的 `dist/`。也可用 `staticDir` 指定静态目录。包根目录保留 Vite 的源码入口。开发时 Vite 将 `/api` 的 HTTP、WebSocket 请求以及 `/panels` 的静态资源请求代理到开发数据目录的 Daemon。
+- ext-admin 在 `start` 时读取 `sofia.host.contributions("panel")` 并校验声明。路由在本次 Daemon 运行期间固定，请求在 `/api/ext/<扩展名>` 前缀下按方法与路径精确匹配。页面构建产物缺失时仅记一次警告，路由仍然可用。
+- `GET /api/panels` 按加载顺序列出当前入口文件存在的页面。每次请求都会检查产物，入口和可选的同目录 `index.css` 使用入口修改时间作为版本号。`/panels/<扩展名>/` 只托管入口目录内的静态文件，入口目录须避开 `sofia.home` 本身及其祖先。
+- admin-web 在启动和 WebSocket 重连后读取页面列表，将 Panel 追加到内置导航之后。打开 `#/p/<扩展名>` 时，外壳加载样式与 ES 模块并调用 `mount(el, ctx)`，离开时调用卸载函数并移除样式。`ctx` 提供本扩展的 HTTP 接口、工作台事件流、连接状态与提示消息。
 - 概览使用 `/api/status` 和 `/api/events` 展示当前 Run、Focus Room、扩展状态和实时事件。顶栏通过 `/api/stop`、`/api/compact`、`/api/restart` 控制 Daemon。
 - Timeline 使用 `/api/timeline` 和 `/api/timeline/meta`。Run 卡片关联 Signal、Recall、Turn 与工具结果，列表视图可检查单条记录。按 Room 筛选，通过 `beforeSeq` 查询更早记录。Run 的起止时间与状态来自元数据。
 - 独立的「扩展管理」页按配置顺序展示 Hook、Section 的执行顺序，右侧显示所选扩展的运行状态、错误和配置定义驱动的表单。此页与「配置中心」共用 config.json 草稿、校验和保存栏。
 - 「配置中心」默认打开「供应商设置」，每个供应商直接管理自身的 API Key，删除供应商时一并移除其存储密钥。「模型设置」编辑 `config.model`，并结合 `/api/extensions` 与 `/api/catalog` 的 `xSofia: "model-ref"` 字段展示扩展模型分配。省略扩展的模型字段即跟随主对话模型。「密钥管理」仅管理扩展命名密钥（如 `TELEGRAM_BOT_TOKEN`），其余页签管理内核与压缩预算和原始 JSON。
 - 供应商密钥与扩展密钥均通过 `/api/secrets` 独立写入，读取时只返回文件及环境变量中的设置状态。配置和密钥在 Daemon 重启后生效。监督进程负责重新拉起子进程。
 - 人设页通过 `/api/persona` 读写当前配置的人设文件，用 React 元素预览 Markdown。人设 Extension 在下个 Run 读取更新后的 Section。
-- 「Trace 轨迹」通过 `/api/trace` 读取 trace.db。左栏按 Run 开始时的浏览器本地日期分组，按开始时间升序排列，默认定位到底部最新的 Run。从 Timeline 跳转时定位到指定 Run。右侧按事件顺序展示所选 Run 的执行步骤，可按 Turn 阅读、在四轨时间轨中选择步骤并查看详情。
-- 时间轨默认按耗时绘制，右侧按轨道汇总已计时步骤的耗时和次数，突出累计耗时最长的轨道。占比用轨道累计耗时除以 Run 总耗时。并行或嵌套执行的步骤分别计时，占比之和可能超过 100%。搜索步骤、折叠 Hook 或调度细节时保留所选 Run 的汇总。
-- 「用量统计」通过 `/api/usage` 转发调用 `@sofia/ext-usage` 导出的只读聚合查询，按时间范围展示总请求数（含失败数）、已计价总费用（USD，区分未配置单价的自定义模型）、总 Token 与缓存命中率、四视图趋势图（费用 / Token 堆叠结构 / 缓存命中率 / 请求数）以及按模型与按来源（主对话 vs 各 Extension）的分组明细，并在收到 `llm_request` 事件时自动防抖刷新。
 - 后端校验本地 Host 和同源 Origin，响应省略图片数据。前端将 Timeline、事件、人设与配置中的文本作为 React 文本节点显示。请求与响应格式见[管理工作台接口文档](../apps/admin-web/README.md)。
 
 ### 10.9 ext-usage
 
 订阅只读事件流中的 `llm_request`（涵盖主对话 Turn 与各 Extension 的 `complete()` 调用），将精简的用量与费用元数据写入独立的 `usage.db`（ADR-0009），与可随时清理的 `trace.db` 解耦。表结构、写入逻辑与只读聚合查询 `queryUsage()` 均内聚在 `@sofia/ext-usage` 包内；不做历史库回填，写入失败只打日志。
+
+ext-usage 的 Panel 通过 `GET /api/ext/usage/report` 调用 `queryUsage()`。用量页按时间范围展示总请求数（含失败数）、已计价总费用（USD，区分未配置单价的自定义模型）、总 Token 与缓存命中率。趋势图可切换费用、Token 堆叠结构、缓存命中率和请求数。明细分别按模型与来源（主对话或各 Extension）分组。页面订阅 `llm_request`，收到事件后防抖刷新。
 
 ---
 
@@ -682,7 +698,7 @@ CREATE TABLE events (seq INTEGER PRIMARY KEY, at INTEGER, kind TEXT, run_id TEXT
 3. `ext-telegram`。
 4. `ext-trace`、`ext-heartbeat`。
 5. `ext-desktop` + `apps/desktop`（Live2D）。
-6. `ext-admin` + `apps/admin-web`（配置表单、Trace 轨迹）。
+6. `ext-admin` + `apps/admin-web`（配置表单、扩展管理、Panel 加载）。
 
 ---
 

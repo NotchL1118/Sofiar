@@ -81,3 +81,7 @@ _Avoid_: NO_REPLY flag, skip
 **Extension**:
 The single plug-in unit of Sofia; Channels, persona, memory, compaction and tooling are all Extensions.
 _Avoid_: Plugin, module, addon
+
+**Panel**:
+A set of HTTP endpoints and an optional page that an Extension contributes to the admin workbench.
+_Avoid_: admin page, plugin page, widget

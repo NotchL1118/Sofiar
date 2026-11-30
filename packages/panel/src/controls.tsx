@@ -3,7 +3,6 @@ import * as Dropdown from "@radix-ui/react-select"
 import * as Toggle from "@radix-ui/react-switch"
 import * as Modal from "@radix-ui/react-dialog"
 import { Check, ChevronDown, ChevronUp, X } from "lucide-react"
-import "./ui.css"
 
 export interface Option<T extends string = string> { value: T; label: ReactNode; description?: string; badge?: string }
 export const optionsFrom = (values: string[]): Option[] => values.map(value => ({ value, label: value }))
@@ -20,9 +19,9 @@ export function Select({ label, value, options, onChange, placeholder = "请选�
     <Dropdown.Trigger className="ui-trigger" aria-label={label}><Dropdown.Value placeholder={placeholder} /><Dropdown.Icon><ChevronDown size={15} /></Dropdown.Icon></Dropdown.Trigger>
     <Dropdown.Portal><Dropdown.Content className="ui-menu ui-select" position="popper" sideOffset={5} collisionPadding={10}>
       <Dropdown.ScrollUpButton className="ui-scroll"><ChevronUp size={14} /></Dropdown.ScrollUpButton>
-      <Dropdown.Viewport className="p-1">{options.map((item, index) => <Dropdown.Item className="ui-option" value={String(index)} key={item.value}>
-        <div className="min-w-0"><Dropdown.ItemText>{item.label}</Dropdown.ItemText>{item.description && <small>{item.description}</small>}</div>
-        {item.badge && <span className="badge">{item.badge}</span>}<Dropdown.ItemIndicator className="ml-auto"><Check size={15} /></Dropdown.ItemIndicator>
+      <Dropdown.Viewport className="ui-viewport">{options.map((item, index) => <Dropdown.Item className="ui-option" value={String(index)} key={item.value}>
+        <div className="ui-option-body"><Dropdown.ItemText>{item.label}</Dropdown.ItemText>{item.description && <small>{item.description}</small>}</div>
+        {item.badge && <span className="badge">{item.badge}</span>}<Dropdown.ItemIndicator className="ui-trailing"><Check size={15} /></Dropdown.ItemIndicator>
       </Dropdown.Item>)}</Dropdown.Viewport><Dropdown.ScrollDownButton className="ui-scroll"><ChevronDown size={14} /></Dropdown.ScrollDownButton>
     </Dropdown.Content></Dropdown.Portal>
   </Dropdown.Root>

@@ -1,10 +1,13 @@
 /**
  * ext-trace：订阅只读事件流，写入 trace.db（docs/architecture.md §10.7）。
- * Trace 与 Timeline 分开，可随时删除。默认不记录完整的消息内容。
+ * Trace 与 Timeline 分开，可随时删除。
  */
 import { join } from "node:path"
 import { DatabaseSync } from "node:sqlite"
+import { fileURLToPath } from "node:url"
 import { defineExtension, type SofiaEvent } from "@sofia/core"
+import type { PanelDef } from "@sofia/panel"
+import { queryTrace } from "./query.ts"
 
 export interface TraceConfig {
   /** 记录完整的消息、工具参数与结果（图片数据除外）；默认开启 */
@@ -114,11 +117,17 @@ export default defineExtension<TraceConfig>({
   },
   setup(sofia) {
     const payloads = sofia.config?.recordPayloads !== false
-    const db = new DatabaseSync(join(sofia.home, "trace.db"))
+    const path = join(sofia.home, "trace.db")
+    const db = new DatabaseSync(path)
     db.exec("PRAGMA journal_mode = WAL")
     db.exec("PRAGMA synchronous = NORMAL")
     db.exec(SCHEMA)
     const insert = db.prepare("INSERT INTO events (at, kind, run_id, turn, room, ext, ms, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+
+    sofia.contribute("panel", {
+      page: { entry: fileURLToPath(new URL("../dist/panel/index.js", import.meta.url)), title: "Trace 轨迹", icon: "align-end-horizontal" },
+      routes: { "GET /events": ({ query }) => queryTrace(path, query) },
+    } satisfies PanelDef)
 
     const runRooms = new Map<string, string>()
     let closed = false
