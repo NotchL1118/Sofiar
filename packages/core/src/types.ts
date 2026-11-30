@@ -181,6 +181,17 @@ export type HookHandler<E extends HookName> = (
  * 原样进入事件流，内核只在上面补 `at`、`runId`、`turn`；内核自己的事件只描述 pi 不知道的事
  * （Queue、调度、Run、Delivery、Compaction、hook）。两者 `type` 不重名。
  */
+export interface LlmUsage {
+  input: number
+  output: number
+  cacheRead: number
+  cacheWrite: number
+  total: number
+  cost: number
+}
+
+export type HookEffect = "blocked" | "cancelled" | "modified"
+
 export type SofiaEvent = { at: number; runId?: string; /** 所属 Run 内的第几个 Turn（从 1 起） */ turn?: number } & (
   | { type: "signal_received"; signal: Signal }
   | { type: "signal_dropped"; signal: Signal; by: string }
@@ -189,13 +200,27 @@ export type SofiaEvent = { at: number; runId?: string; /** 所属 Run 内的第�
   | { type: "steered"; signal: Signal }
   | { type: "run_start"; run: RunInfo; signals: number }
   | { type: "run_end"; run: RunInfo; status: RunStatus; error?: string }
-  | { type: "llm_request"; ext?: string; model: string; tokens: number; cost: number; ms?: number; stopReason?: string }
+  | {
+      type: "llm_request"
+      ext?: string
+      model: string
+      provider?: string
+      priced?: boolean
+      tokens: number
+      cost: number
+      ms?: number
+      stopReason?: string
+      usage?: LlmUsage
+      contextWindow?: number
+      /** 仅扩展 complete() 调用时携带，主流程由 message_end 提供 */
+      message?: AssistantMessage
+    }
   | { type: "llm_retry"; attempt: number; delayMs: number; error: string }
   | { type: "delivery"; room: string; ok: boolean; error?: string }
   | { type: "section_patch"; sections: string[] }
   | { type: "tools_patch"; added: string[]; removed: string[] }
   | { type: "compaction"; reason: CompactionReason; ok: boolean; tokensBefore: number; tokensAfter?: number; by?: string; error?: string }
-  | { type: "hook"; ext: string; event: HookName; ms: number; error?: string }
+  | { type: "hook"; ext: string; event: HookName; ms: number; error?: string; outcome?: HookEffect }
   | { type: "ext_error"; ext: string; error: string }
   | { type: "log"; ext: string; level: LogLevel; message: string; data?: unknown }
   | AgentEvent

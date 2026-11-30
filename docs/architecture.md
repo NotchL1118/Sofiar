@@ -34,7 +34,7 @@ Sofia 是一个**长期运行的个人陪伴 Agent**：一个人格、一条永�
                                          Timeline (timeline.db)
                                                │ 只读事件流
                                                ▼
-                                         Trace (trace.db) ─► admin 泳道图
+                                         Trace (trace.db) ─► 管理页 Trace 轨迹
 ```
 
 | 概念 | 一句话 | 归属 |
@@ -79,13 +79,14 @@ packages/
   ext-compaction/   官方 LLM 摘要压缩
   ext-memory-md/    默认记忆（memory.md）
   ext-trace/        Trace 写入 trace.db
+  ext-usage/        LLM 用量与费用账本（写入与聚合查询 usage.db）
   ext-heartbeat/    定时/空闲产生 internal Signal
   ext-telegram/     Telegram Channel
   ext-desktop/      Desktop Channel（含 WebSocket 服务端）
   ext-admin/        管理 HTTP/WS 接口 + 托管 admin-web 静态文件
 apps/
   desktop/          Electron + Live2D 客户端
-  admin-web/        管理页前端（配置表单、扩展管理、泳道图）
+  admin-web/        管理页前端（配置表单、扩展管理、Trace 轨迹）
 ```
 
 v1 不拆独立 `sdk` 包；扩展作者从 `@sofia/core` 引类型。
@@ -100,6 +101,7 @@ v1 不拆独立 `sdk` 包；扩展作者从 `@sofia/core` 引类型。
   memory.md          记忆（ext-memory-md）
   timeline.db        Timeline（内核）
   trace.db           Trace（ext-trace，可随时删除）
+  usage.db           LLM 用量与费用账本（ext-usage，独立于 Trace）
   daemon-lock.db     单实例写锁
   daemon.lock        正在运行的 daemon PID
   ext/<name>/        各扩展私有数据目录（sofia.dataDir）
@@ -623,7 +625,7 @@ CREATE TABLE events (seq INTEGER PRIMARY KEY, at INTEGER, kind TEXT, run_id TEXT
                      room TEXT, ext TEXT, ms INTEGER, data TEXT);
 ```
 
-默认只记元信息（角色、模型、用量、字数、工具名等），不记消息与工具的内容（配置 `recordPayloads: true` 开启；图片数据始终不记）。流式增量（`message_update`、`tool_execution_update`）不记。写入失败只打日志。
+默认记录完整消息与工具内容（`recordPayloads` 默认 `true`，可配置 `recordPayloads: false` 仅记元信息；图片数据始终不记）。流式增量（`message_update`、`tool_execution_update`）不记。写入失败只打日志。
 
 ### 10.8 ext-admin 与 apps/admin-web
 
@@ -635,8 +637,14 @@ CREATE TABLE events (seq INTEGER PRIMARY KEY, at INTEGER, kind TEXT, run_id TEXT
 - 「配置中心」默认打开「供应商设置」，每个供应商直接管理自身的 API Key，删除供应商时一并移除其存储密钥。「模型设置」编辑 `config.model`，并结合 `/api/extensions` 与 `/api/catalog` 的 `xSofia: "model-ref"` 字段展示扩展模型分配。省略扩展的模型字段即跟随主对话模型。「密钥管理」仅管理扩展命名密钥（如 `TELEGRAM_BOT_TOKEN`），其余页签管理内核与压缩预算和原始 JSON。
 - 供应商密钥与扩展密钥均通过 `/api/secrets` 独立写入，读取时只返回文件及环境变量中的设置状态。配置和密钥在 Daemon 重启后生效。监督进程负责重新拉起子进程。
 - 人设页通过 `/api/persona` 读写当前配置的人设文件，用 React 元素预览 Markdown。人设 Extension 在下个 Run 读取更新后的 Section。
-- 六条 Trace 泳道使用 `/api/trace` 按时间或 Run 查询 trace.db，显示 Queue / 调度、Run / Turn、LLM 请求、工具、扩展 hook 和 Delivery。事件检查器可查看每条记录的详细数据。
+- 「Trace 轨迹」通过 `/api/trace` 读取 trace.db。左栏按 Run 开始时的浏览器本地日期分组，按开始时间升序排列，默认定位到底部最新的 Run。从 Timeline 跳转时定位到指定 Run。右侧按事件顺序展示所选 Run 的执行步骤，可按 Turn 阅读、在四轨时间轨中选择步骤并查看详情。
+- 时间轨默认按耗时绘制，右侧按轨道汇总已计时步骤的耗时和次数，突出累计耗时最长的轨道。占比用轨道累计耗时除以 Run 总耗时。并行或嵌套执行的步骤分别计时，占比之和可能超过 100%。搜索步骤、折叠 Hook 或调度细节时保留所选 Run 的汇总。
+- 「用量统计」通过 `/api/usage` 转发调用 `@sofia/ext-usage` 导出的只读聚合查询，按时间范围展示总请求数（含失败数）、已计价总费用（USD，区分未配置单价的自定义模型）、总 Token 与缓存命中率、四视图趋势图（费用 / Token 堆叠结构 / 缓存命中率 / 请求数）以及按模型与按来源（主对话 vs 各 Extension）的分组明细，并在收到 `llm_request` 事件时自动防抖刷新。
 - 后端校验本地 Host 和同源 Origin，响应省略图片数据。前端将 Timeline、事件、人设与配置中的文本作为 React 文本节点显示。请求与响应格式见[管理工作台接口文档](../apps/admin-web/README.md)。
+
+### 10.9 ext-usage
+
+订阅只读事件流中的 `llm_request`（涵盖主对话 Turn 与各 Extension 的 `complete()` 调用），将精简的用量与费用元数据写入独立的 `usage.db`（ADR-0009），与可随时清理的 `trace.db` 解耦。表结构、写入逻辑与只读聚合查询 `queryUsage()` 均内聚在 `@sofia/ext-usage` 包内；不做历史库回填，写入失败只打日志。
 
 ---
 
@@ -674,7 +682,7 @@ CREATE TABLE events (seq INTEGER PRIMARY KEY, at INTEGER, kind TEXT, run_id TEXT
 3. `ext-telegram`。
 4. `ext-trace`、`ext-heartbeat`。
 5. `ext-desktop` + `apps/desktop`（Live2D）。
-6. `ext-admin` + `apps/admin-web`（配置表单、泳道图）。
+6. `ext-admin` + `apps/admin-web`（配置表单、Trace 轨迹）。
 
 ---
 

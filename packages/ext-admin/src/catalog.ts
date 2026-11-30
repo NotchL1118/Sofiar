@@ -3,7 +3,7 @@ import type { ExtensionDef } from "@sofia/core"
 
 const officialPackages = [
   "@sofia/ext-persona", "@sofia/ext-memory-md", "@sofia/ext-compaction", "@sofia/ext-telegram",
-  "@sofia/ext-desktop", "@sofia/ext-heartbeat", "@sofia/ext-trace", "@sofia/ext-admin",
+  "@sofia/ext-desktop", "@sofia/ext-heartbeat", "@sofia/ext-trace", "@sofia/ext-usage", "@sofia/ext-admin",
 ]
 
 async function loadCatalog() {

@@ -9,6 +9,7 @@ import { createRequire } from "node:module"
 import { dirname, extname, join, normalize, resolve, sep } from "node:path"
 import { DatabaseSync } from "node:sqlite"
 import { defineExtension, type RunInfo, type SofiaConfig } from "@sofia/core"
+import { queryUsage } from "@sofia/ext-usage"
 import { type WebSocket, WebSocketServer } from "ws"
 import { getCatalog } from "./catalog.ts"
 import { listSecrets, readPersona, updateSecrets, writePersona } from "./home-files.ts"
@@ -151,6 +152,19 @@ export default defineExtension<AdminConfig>({
           return timelineMeta(sofia, lastStartedRun)
         case "GET /api/trace":
           return queryTrace(q)
+        case "GET /api/usage": {
+          const range = q.get("range") ?? "7d"
+          if (range !== "today" && range !== "7d" && range !== "30d" && range !== "all") {
+            throw new HttpError(400, "range must be today, 7d, 30d or all")
+          }
+          return queryUsage(sofia.home, {
+            range,
+            since: num(q.get("since")),
+            until: num(q.get("until")),
+            tzOffsetMin: num(q.get("tzOffsetMin")),
+            enabled: sofia.host.extensions().some((e) => e.name === "usage" && e.status === "loaded"),
+          })
+        }
         default:
           throw new HttpError(404, `no route: ${route}`)
       }

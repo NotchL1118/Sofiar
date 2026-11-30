@@ -33,6 +33,7 @@ describe("基本流程", () => {
     expect(userText(t.requests[0]!)).toMatch(/^\[main · .+\] 阿洋 \[Owner\]：在吗$/)
     const system = t.requests[0]![0] as any
     expect(Object.keys(system.sections)).toEqual(["kernel"])
+    expect(t.of("llm_request")[0]).toMatchObject({ provider: "faux", priced: false })
     expect(t.of("llm_request")[0]).not.toHaveProperty("ext")
     const [run] = t.of("run_end")
     expect(run!.status).toBe("ok")
@@ -101,7 +102,10 @@ describe("扩展模型选择", () => {
   it("complete 使用默认或指定模型，逐次确定思考强度，并记录调用扩展", async () => {
     const ch = fakeChannel()
     const t = setup({ extensions: [ch.ext], thinking: "high" })
-    const other = fauxProvider({ provider: "other", api: "other-api", models: [{ id: "editor" }] })
+    const other = fauxProvider({
+      provider: "other", api: "other-api",
+      models: [{ id: "editor", cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 1 } }],
+    })
     t.models.setProvider(other.provider)
     await t.kernel.start()
     try {
@@ -122,8 +126,9 @@ describe("扩展模型选择", () => {
       for (const missing of [{ ...model, id: "missing" }, { ...model, provider: "missing" }]) {
         await expect(ch.api.complete(ctx, { model: missing })).rejects.toThrow(`provider "${missing.provider}" has no model "${missing.id}"`)
       }
-      expect(t.of("llm_request").map(({ ext, model }) => [ext, model])).toEqual([
-        ["fake", "faux-1"], ["fake", "editor"], ["fake", "editor"], ["fake", "editor"],
+      expect(t.of("llm_request").map(({ ext, provider, model, priced }) => [ext, provider, model, priced])).toEqual([
+        ["fake", "faux", "faux-1", false], ["fake", "other", "editor", true],
+        ["fake", "other", "editor", true], ["fake", "other", "editor", true],
       ])
     } finally {
       await t.kernel.stop()

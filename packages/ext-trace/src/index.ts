@@ -7,7 +7,7 @@ import { DatabaseSync } from "node:sqlite"
 import { defineExtension, type SofiaEvent } from "@sofia/core"
 
 export interface TraceConfig {
-  /** 记录完整的消息、工具参数与结果（图片数据除外）；默认只记元信息 */
+  /** 记录完整的消息、工具参数与结果（图片数据除外）；默认开启 */
   recordPayloads?: boolean
 }
 
@@ -91,6 +91,10 @@ function toRow(e: any, payloads: boolean): Row {
       return { data: { toolCallId: e.toolCallId, toolName: e.toolName, ...(payloads ? { args: e.args } : {}) } }
     case "tool_execution_end":
       return { ms: e.durationMs, data: { toolCallId: e.toolCallId, toolName: e.toolName, isError: e.isError, ...(payloads ? { result: e.result } : {}) } }
+    case "llm_request": {
+      const { ext, ms, message, ...data } = rest
+      return { ext, ms, data: payloads && message ? { ...data, message } : data }
+    }
     default: {
       const { ext, ms, ...data } = rest
       return { ext: ext ?? rest.by, ms, data }
@@ -106,10 +110,10 @@ export default defineExtension<TraceConfig>({
   name: "trace",
   configSchema: {
     type: "object",
-    properties: { recordPayloads: { type: "boolean", description: "记录完整的消息与工具内容（默认只记元信息）" } },
+    properties: { recordPayloads: { type: "boolean", description: "记录完整的消息与工具内容（默认开启）" } },
   },
   setup(sofia) {
-    const payloads = sofia.config?.recordPayloads === true
+    const payloads = sofia.config?.recordPayloads !== false
     const db = new DatabaseSync(join(sofia.home, "trace.db"))
     db.exec("PRAGMA journal_mode = WAL")
     db.exec("PRAGMA synchronous = NORMAL")

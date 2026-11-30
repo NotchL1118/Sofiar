@@ -4,7 +4,7 @@
  * - 事件流订阅者的异常被吞掉。
  */
 import { addAbortListener } from "node:events"
-import type { HookHandler, HookMap, HookName, SofiaEvent, SofiaEventInput } from "./types.ts"
+import type { HookEffect, HookHandler, HookMap, HookName, SofiaEvent, SofiaEventInput } from "./types.ts"
 
 export class EventBus {
   private readonly subscribers = new Set<(e: SofiaEvent) => void>()
@@ -76,7 +76,10 @@ export class HookBus {
     payload: (signal: AbortSignal) => HookMap[E]["payload"],
     opts: {
       timeoutMs: number
-      onResult?: (result: Exclude<HookMap[E]["result"], void>, ext: string) => "stop" | void
+      onResult?: (
+        result: Exclude<HookMap[E]["result"], void>,
+        ext: string,
+      ) => "stop" | { stop?: boolean; outcome?: HookEffect } | void
       signal?: AbortSignal
     },
   ): Promise<HookOutcome> {
@@ -86,6 +89,7 @@ export class HookBus {
       const startedAt = performance.now()
       let error: string | undefined
       let stop = false
+      let effect: HookEffect | undefined
       const timeout = new AbortController()
       const signal = opts.signal ? AbortSignal.any([opts.signal, timeout.signal]) : timeout.signal
       const cancelled = Promise.withResolvers<never>()
@@ -100,7 +104,12 @@ export class HookBus {
           cancelled.promise,
         ])
         if (result !== undefined && result !== null && opts.onResult) {
-          stop = opts.onResult(result as Exclude<HookMap[E]["result"], void>, reg.ext) === "stop"
+          const directive = opts.onResult(result as Exclude<HookMap[E]["result"], void>, reg.ext)
+          if (directive === "stop") stop = true
+          else if (directive) {
+            stop = directive.stop === true
+            effect = directive.outcome
+          }
         }
       } catch (e) {
         error = e instanceof Error ? e.message : String(e)
@@ -117,6 +126,7 @@ export class HookBus {
         ext: reg.ext,
         event,
         ms: Math.round(performance.now() - startedAt),
+        ...(effect === undefined ? {} : { outcome: effect }),
         ...(error === undefined ? {} : { error }),
       })
       if (stop) break

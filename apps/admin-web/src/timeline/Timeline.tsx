@@ -1,6 +1,6 @@
 import { Select, Switch, Input, SegmentedControl, optionsFrom } from "../ui/controls"
 import { memo, useEffect, useMemo, useRef, useState } from "react"
-import { CalendarClock, ChevronDown, ChevronUp, Clock3, FileClock, GalleryVerticalEnd, Layers, ListTree, MapPin, RefreshCw, Search, SlidersHorizontal, X } from "lucide-react"
+import { AlignEndHorizontal, CalendarClock, ChevronDown, ChevronUp, Clock3, FileClock, GalleryVerticalEnd, Layers, ListTree, MapPin, RefreshCw, Search, SlidersHorizontal, X } from "lucide-react"
 import { EntryBody, Tag, when } from "./Entry"
 import { useTimeline } from "./useTimeline"
 import {
@@ -42,6 +42,7 @@ function RunCard({ entries, visible, meta, tools }: { entries: TimelineEntry[]; 
       <div className="tl-run-coords">
         {meta?.endedAt !== undefined && <span><Clock3 size={12} />{duration(meta.endedAt - meta.startedAt)}</span>}
         <span>#{first.seq}{last.seq !== first.seq && "–" + last.seq}</span><time>{when(meta?.startedAt ?? first.at, true)}</time>
+        <a className="tl-trace-link" href={`#/trace?run=${encodeURIComponent(id)}`} title="在 Trace 中查看此 Run 的执行轨迹"><AlignEndHorizontal size={12} />查看轨迹</a>
       </div>
     </header>
     <div className="tl-run-body">{content.map(entry =>
@@ -95,7 +96,7 @@ const Inspector = memo(function Inspector({ entries, meta, tools }: { entries: T
       <div key={selected.id} className="tl-detail-body">
         <Tag type={selected.type} />
         <dl className="tl-meta"><dt>时间</dt><dd>{when(selected.at, true)}</dd><dt>条目 ID</dt><dd>{selected.id}</dd>
-          {selected.runId && <><dt>Run</dt><dd>{selected.runId}</dd></>}
+          {selected.runId && <><dt>Run</dt><dd>{selected.runId} <a className="tl-trace-link" href={`#/trace?run=${encodeURIComponent(selected.runId)}`}><AlignEndHorizontal size={11} />查看轨迹</a></dd></>}
           {run && <><dt>Run 状态</dt><dd><Status run={run} /></dd><dt>开始时间</dt><dd>{when(run.startedAt, true)}</dd>
             {run.endedAt !== undefined && <><dt>结束时间</dt><dd>{when(run.endedAt, true)} · {duration(run.endedAt - run.startedAt)}</dd></>}</>}
           {run?.focusRoom && <><dt>Focus Room</dt><dd>{run.focusRoom}</dd></>}

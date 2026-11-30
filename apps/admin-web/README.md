@@ -21,11 +21,12 @@ SOFIA_HOME=~/.sofia-dev pnpm sofia start --terminal
 | 页面 | 可用操作 |
 | --- | --- |
 | 概览 | 查看当前 Run、扩展状态和主对话模型。事件流保留最近 500 条，支持按类型或错误筛选、暂停滚动和清屏。顶栏可停止 Run、请求 Compaction 和重启 Daemon。 |
-| Timeline | 按 Run 阅读 Signal、Recall、思考过程、工具调用与结果、Sofia 的回复和 Silence Token。切换到列表可查看单条记录及原始 JSON。支持 Room、条目类型、正文搜索和向前分页，默认隐藏 system 补丁。 |
+| Timeline | 按 Run 阅读 Signal、Recall、思考过程、工具调用与结果、Sofia 的回复和 Silence Token，每个 Run 卡片可直接跳转至对应 Trace 轨迹。切换到列表可查看单条记录及原始 JSON。支持 Room、条目类型、正文搜索和向前分页，默认隐藏 system 补丁。 |
 | 扩展管理 | 左栏按 Hook、Section 执行顺序列出扩展，可添加、排序和启停。右栏显示选中扩展的运行状态、错误和配置表单。 |
 | 配置中心 | 依次提供供应商设置、模型设置、内核与压缩预算、密钥管理和原始 JSON。与扩展管理共用草稿和保存栏，切换页面后可以继续编辑、放弃修改、仅保存或保存并重启。 |
 | 人设设定 | 分栏编辑和预览当前配置的人设文件，显示字符数和估算 token 数。保存后，人设 Extension 在下个 Run 读取新正文。 |
-| Trace 泳道图 | 从 trace.db 查询最近 10 分钟、1 小时或一个 Run 的事件。六条泳道展示 Queue、Run / Turn、LLM 请求、工具、扩展 hook 和 Delivery。悬停、点击或左右方向键可查看事件详情。 |
+| Trace 轨迹 | 左栏按浏览器本地日期分组，Run 按开始时间从早到晚排列，可按 Room 筛选。直接打开时，列表定位并选中底部最新的 Run。从 Timeline 跳转时定位到对应 Run。右侧按 Turn 分组，从上到下展示执行步骤。顶部四轨时间轨（输入 / 模型 / 工具 / 系统）默认按耗时显示，也可切换为等宽显示。每条轨道右侧列出累计耗时、计时次数和耗时占比，并突出累计耗时最长的轨道。点击统计数字可展开该轨道的步骤，再点一步查看详情。单次最多读取最近 20,000 条事件，达到上限时在时间线上标明统计范围。Hook 与调度细节可按需展开，底栏显示 Token、缓存与速率统计。 |
+| 用量统计 | 汇总主对话 Turn 与各 Extension 发起的 LLM 请求，支持今日 / 近 7 天 / 近 30 天 / 全部切换。顶部展示总请求数（含失败数）、估算总费用（USD，区分未配置单价的自定义模型）与总 Token 及缓存命中率；中部提供费用、Token 堆叠结构、缓存命中率、请求数四视图趋势图；底部按模型与按来源展示分组明细，并随 `llm_request` 事件自动刷新。 |
 
 在「供应商设置」中添加内置或自定义服务并直接设置其专属 API Key（按供应商 ID 存入 `secrets.json` 的 `providers` 中；内置供应商也会自动检测系统环境变量，自定义供应商可留空以访问本地免鉴权服务）。已被模型或预算引用的供应商会标明用途；移除供应商会一并删除其已存密钥，重命名自定义供应商会同步更新模型引用、压缩预算与已存密钥。
 
@@ -47,6 +48,7 @@ SOFIA_HOME=~/.sofia-dev pnpm sofia start --terminal
 | `GET /api/timeline` | 支持 `limit`、`room`、`runId`、`types`、`since`、`until` 和 `beforeSeq`。结果按 seq 升序。用已加载的最小 seq 作为排他游标读取更早条目。 |
 | `GET /api/timeline/meta` | `{ rooms, runs }`，runs 以 Run ID 为键，最多返回最近 500 个 Run，可含 Focus Room ID、开始及结束时间和状态。 |
 | `GET /api/trace` | 支持 `limit`、`runId`、`kinds`、`since`、`until`。返回按 seq 升序排列的事件行，含 `run_id`、`turn`、`ext`、`ms` 及已解析的 `data`。 |
+| `GET /api/usage` | 支持 `range`（`today` / `7d` / `30d` / `all`）、`since`、`until`、`tzOffsetMin`。转发调用 `@sofia/ext-usage` 的只读聚合查询，返回 `enabled`、`hasDb`、`summary`、`series`、`byModel`、`bySource`。 |
 | `WS /api/events` | 每帧一个 SofiaEvent，跳过 message_update 与 tool_execution_update。连接中断后页面自动重连。 |
 
 时间查询使用毫秒时间戳，`types` 和 `kinds` 使用逗号分隔。服务端省略图片的 base64，仅返回图片类型、MIME 和省略长度。所有管理接口仅接受匹配本地地址的 Host，以及与该 Host 匹配的 Origin（如有）。页面通过 React 文本节点渲染外部数据，人设 Markdown 只生成受支持的 React 元素。

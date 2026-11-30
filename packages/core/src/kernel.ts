@@ -33,6 +33,7 @@ import {
   type Logger,
   type LogLevel,
   type ModelRuntime,
+  type ResolvedModel,
   type RoomRef,
   type RunInfo,
   type RunStatus,
@@ -107,6 +108,33 @@ interface SectionReg {
 
 const toError = (e: unknown): Error => (e instanceof Error ? e : new Error(String(e)))
 
+function hasModelCost(model: ResolvedModel["model"] | undefined): boolean {
+  const cost = model?.cost
+  return !!cost && (cost.input > 0 || cost.output > 0 || cost.cacheRead > 0 || cost.cacheWrite > 0)
+}
+
+function requestMetrics(message: AssistantMessage, model: ResolvedModel["model"] | undefined) {
+  const { usage } = message
+  return {
+    model: message.model,
+    provider: message.provider ?? model?.provider,
+    priced: hasModelCost(model),
+    tokens: usage.totalTokens,
+    cost: usage.cost.total,
+    stopReason: message.stopReason,
+    usage: {
+      input: usage.input,
+      output: usage.output,
+      cacheRead: usage.cacheRead,
+      cacheWrite: usage.cacheWrite,
+      total: usage.totalTokens,
+      cost: usage.cost.total,
+    },
+    ...(model?.contextWindow === undefined ? {} : { contextWindow: model.contextWindow }),
+    ...(message.durationMs === undefined ? {} : { ms: message.durationMs }),
+  }
+}
+
 export class Kernel {
   readonly events = new EventBus()
   readonly timeline: Timeline
@@ -166,7 +194,10 @@ export class Kernel {
         await this.hooks.run("context", () => ({ messages: current.slice() }), {
           timeoutMs: this.cfg.hookTimeoutMs,
           onResult: (r) => {
-            if (Array.isArray(r.messages)) current = r.messages
+            if (Array.isArray(r.messages)) {
+              current = r.messages
+              return { outcome: "modified" }
+            }
           },
         })
         return current
@@ -180,7 +211,7 @@ export class Kernel {
           onResult: (r) => {
             if (!r.block) return
             blocked = { block: true, ...(r.reason === undefined ? {} : { reason: r.reason }) }
-            return "stop"
+            return { stop: true, outcome: "blocked" }
           },
         })
         return blocked
@@ -195,6 +226,7 @@ export class Kernel {
             changed = true
             result = { content: r.content ?? result.content, details: r.details ?? result.details }
             isError = r.isError ?? isError
+            return { outcome: "modified" }
           },
         })
         return changed ? { content: result.content, details: result.details, isError } : undefined
@@ -314,9 +346,10 @@ export class Kernel {
         if ("drop" in r) {
           if (!r.drop) return
           droppedBy = ext
-          return "stop"
+          return { stop: true, outcome: "blocked" }
         }
         signal = r
+        return { outcome: "modified" }
       },
     })
     if (droppedBy !== undefined) return this.emit({ type: "signal_dropped", signal, by: droppedBy })
@@ -405,7 +438,10 @@ export class Kernel {
         timeoutMs: this.cfg.hookTimeoutMs,
         onResult: (r, ext) => {
           const items = (r.recall ?? []).filter((item) => typeof item === "string" && item.length > 0)
-          if (items.length > 0) prompt.push({ role: "recall", from: ext, items, timestamp: Date.now() })
+          if (items.length > 0) {
+            prompt.push({ role: "recall", from: ext, items, timestamp: Date.now() })
+            return { outcome: "modified" }
+          }
         },
       })
       prompt.push(...signalMessages)
@@ -582,11 +618,7 @@ export class Kernel {
     run.lastAssistant = message
     this.emit({
       type: "llm_request",
-      model: message.model,
-      tokens: message.usage.totalTokens,
-      cost: message.usage.cost.total,
-      stopReason: message.stopReason,
-      ...(message.durationMs === undefined ? {} : { ms: message.durationMs }),
+      ...requestMetrics(message, this.agent.state.model),
     })
     // error / aborted 的回复不进入上下文，也不投递——她不该说了自己不记得的话
     if (message.stopReason === "error" || message.stopReason === "aborted") return
@@ -605,9 +637,12 @@ export class Kernel {
         if ("cancel" in r) {
           if (!r.cancel) return
           cancelled = true
-          return "stop"
+          return { stop: true, outcome: "cancelled" }
         }
-        if (typeof r.text === "string") text = r.text
+        if (typeof r.text === "string") {
+          text = r.text
+          return { outcome: "modified" }
+        }
       },
     })
     if (cancelled || text.trim() === "") return
@@ -929,12 +964,9 @@ export class Kernel {
         })
         this.emit({
           type: "llm_request",
-          model: message.model,
           ext: name,
-          tokens: message.usage.totalTokens,
-          cost: message.usage.cost.total,
-          stopReason: message.stopReason,
-          ...(message.durationMs === undefined ? {} : { ms: message.durationMs }),
+          message,
+          ...requestMetrics(message, resolved.model),
         })
         return message
       },

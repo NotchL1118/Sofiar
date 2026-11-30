@@ -20,6 +20,7 @@ export function useAdmin() {
   const [connected, setConnected] = useState(false)
   const [events, setEvents] = useState<EventRow[]>([])
   const [eventVersion, setEventVersion] = useState(0)
+  const [usageVersion, setUsageVersion] = useState(0)
   const sequence = useRef(0)
   const statusRequest = useRef(0)
   const configRequest = useRef(0)
@@ -76,6 +77,7 @@ export function useAdmin() {
         const row = { id: ++sequence.current, event }
         setEvents((prev) => [...prev.slice(1 - BUFFER_SIZE), row])
         setEventVersion(row.id)
+        if (event.type === "llm_request") setUsageVersion((version) => version + 1)
         if (event.type === "run_start" || event.type === "run_end") void loadStatus()
       }
       ws.onclose = () => {
@@ -123,6 +125,6 @@ export function useAdmin() {
       restarting.current = false
     }
   }, [refresh])
-  return { status, config, statusError, configError, updatedAt, connected, events, eventVersion,
+  return { status, config, statusError, configError, updatedAt, connected, events, eventVersion, usageVersion,
     clearEvents: () => setEvents([]), restart, refresh, loadConfig, loadStatus }
 }

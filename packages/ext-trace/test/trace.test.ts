@@ -38,7 +38,7 @@ async function run(config: object) {
   return { rows, runId }
 }
 
-it("把事件流写入 trace.db：kind / run_id / turn / room / ext / ms；默认不含消息内容", async () => {
+it("把事件流写入 trace.db：默认记录完整消息与工具内容，并附带细分 usage 与 contextWindow", async () => {
   const { rows, runId } = await run({})
   const kinds = rows.map((r) => r.kind)
   for (const kind of ["signal_received", "bucket_ready", "run_scheduled", "run_start", "turn_start", "message_end", "llm_request",
@@ -47,23 +47,34 @@ it("把事件流写入 trace.db：kind / run_id / turn / room / ext / ms；默�
   }
   expect(kinds).not.toContain("message_update")
 
-  expect(rows.filter((r) => r.kind === "llm_request").map((r) => r.ext)).toEqual([null, null, "fake"])
+  const llmRows = rows.filter((r) => r.kind === "llm_request")
+  expect(llmRows.map((r) => r.ext)).toEqual([null, null, "fake"])
+  const mainLlm = JSON.parse(llmRows[0].data)
+  expect(mainLlm.usage).toMatchObject({ input: expect.any(Number), output: expect.any(Number), cacheRead: expect.any(Number), cacheWrite: expect.any(Number) })
+  expect(typeof mainLlm.contextWindow).toBe("number")
+  const extLlm = JSON.parse(llmRows[2].data)
+  expect(extLlm.message?.role).toBe("assistant")
+
   const inRun = rows.filter((r) => r.run_id === runId)
   expect(inRun.every((r) => r.room === main.id)).toBe(true)
   expect(rows.filter((r) => r.kind === "turn_end").map((r) => r.turn)).toEqual([1, 2])
   const tool = rows.find((r) => r.kind === "tool_execution_end")
   expect(tool).toMatchObject({ turn: 1, run_id: runId })
   expect(typeof tool.ms).toBe("number")
-  expect(JSON.parse(tool.data)).toEqual({ toolCallId: expect.any(String), toolName: "t_echo", isError: false })
+  expect(JSON.parse(tool.data)).toMatchObject({ toolCallId: expect.any(String), toolName: "t_echo", isError: false })
   expect(rows.find((r) => r.kind === "hook")).toMatchObject({ ext: "t", run_id: runId })
-  expect(JSON.parse(rows.find((r) => r.kind === "signal_received").data)).toMatchObject({ sender: "阿洋", isOwner: true, chars: 6 })
   expect(JSON.parse(rows.find((r) => r.kind === "run_end").data)).toEqual({ status: "ok" })
 
-  expect(JSON.stringify(rows)).not.toContain("秘密")
-})
-
-it("recordPayloads：记录完整消息与工具内容", async () => {
-  const { rows } = await run({ recordPayloads: true })
   const all = JSON.stringify(rows)
   for (const secret of ["消息里的秘密", "回复里的秘密", "工具的秘密结果"]) expect(all).toContain(secret)
+})
+
+it("recordPayloads: false 时仅记录元信息，不含消息与工具内容", async () => {
+  const { rows } = await run({ recordPayloads: false })
+  const tool = rows.find((r) => r.kind === "tool_execution_end")
+  expect(JSON.parse(tool.data)).toEqual({ toolCallId: expect.any(String), toolName: "t_echo", isError: false })
+  expect(JSON.parse(rows.find((r) => r.kind === "signal_received").data)).toMatchObject({ sender: "阿洋", isOwner: true, chars: 6 })
+  const extLlm = JSON.parse(rows.filter((r) => r.kind === "llm_request")[2].data)
+  expect(extLlm.message).toBeUndefined()
+  expect(JSON.stringify(rows)).not.toContain("秘密")
 })

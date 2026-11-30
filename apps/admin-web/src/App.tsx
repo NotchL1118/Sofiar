@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useState } from "react"
-import { AlignEndHorizontal, Boxes, Check, ChevronRight, CircleAlert, Cpu, FilePenLine, History, Layers3, LayoutDashboard, LoaderCircle, Menu, Monitor, Moon, RotateCw, SlidersHorizontal, Square, Sun, X } from "lucide-react"
+import { AlignEndHorizontal, BarChart3, Boxes, Check, ChevronRight, CircleAlert, Cpu, FilePenLine, History, Layers3, LayoutDashboard, LoaderCircle, Menu, Monitor, Moon, RotateCw, SlidersHorizontal, Square, Sun, X } from "lucide-react"
 import { Dialog, SegmentedControl } from "./ui/controls"
 import { version } from "../package.json"
 import { api } from "./api"
@@ -9,18 +9,24 @@ import Timeline from "./timeline/Timeline"
 import ConfigCenter from "./config/ConfigCenter"
 import Persona from "./persona/Persona"
 import Trace from "./trace/Trace"
+import Usage from "./usage/Usage"
 
 const navigation = [
   { id: "overview", label: "概览", icon: LayoutDashboard },
-  { id: "timeline", label: "Timeline", icon: History },
   { id: "extensions", label: "扩展管理", icon: Boxes },
   { id: "config", label: "配置中心", icon: SlidersHorizontal },
   { id: "persona", label: "人设设定", icon: FilePenLine },
-  { id: "trace", label: "Trace 泳道图", icon: AlignEndHorizontal },
+  { id: "timeline", label: "Timeline", icon: History },
+  { id: "trace", label: "Trace 轨迹", icon: AlignEndHorizontal },
+  { id: "usage", label: "用量统计", icon: BarChart3 },
 ] as const
 type Page = typeof navigation[number]["id"]
-function getPage(): Page {
-  return navigation.find(({ id }) => id === location.hash.slice(2))?.id ?? "overview"
+function parseHash(): { page: Page; traceRunId?: string } {
+  const raw = location.hash.slice(2)
+  const [path, qs] = raw.split("?", 2)
+  const page = navigation.find(({ id }) => id === path)?.id ?? "overview"
+  const traceRunId = page === "trace" && qs ? new URLSearchParams(qs).get("run") ?? undefined : undefined
+  return { page, traceRunId }
 }
 const themes = [{ id: "light", label: "浅色", icon: Sun }, { id: "dark", label: "深色", icon: Moon }, { id: "system", label: "跟随系统", icon: Monitor }] as const
 type Theme = typeof themes[number]["id"]
@@ -51,7 +57,8 @@ function ActionDialog({ action, busy, close, confirm }: { action: Action; busy: 
 
 export default function App() {
   const admin = useAdmin()
-  const [page, setPage] = useState(getPage)
+  const [route, setRoute] = useState(parseHash)
+  const { page, traceRunId } = route
   const [drawer, setDrawer] = useState(false)
   const [action, setAction] = useState<Action | null>(null)
   const [busy, setBusy] = useState(false)
@@ -60,9 +67,9 @@ export default function App() {
   const notify = useCallback((message: string, error = false) => setToast({ message, error, id: Date.now() }), [])
   useEffect(() => {
     const navigate = () => {
-      const next = getPage()
-      setPage(next)
-      setVisited((old) => new Set(old).add(next))
+      const next = parseHash()
+      setRoute(next)
+      setVisited((old) => new Set(old).add(next.page))
       setDrawer(false)
       window.scrollTo({ top: 0 })
     }
@@ -135,7 +142,8 @@ export default function App() {
         {page === "timeline" && <Timeline eventVersion={admin.eventVersion} />}
         {(visited.has("config") || visited.has("extensions")) && <div className="cfg-host" hidden={page !== "config" && page !== "extensions"}><ConfigCenter page={page === "extensions" ? "extensions" : "config"} connected={admin.connected} onSaved={admin.loadConfig} restart={admin.restart} notify={notify} /></div>}
         {visited.has("persona") && <div hidden={page !== "persona"}><Persona active={page === "persona"} notify={notify} /></div>}
-        {page === "trace" && <Trace />}
+        {page === "trace" && <Trace initialRunId={traceRunId} />}
+        {page === "usage" && <Usage usageVersion={admin.usageVersion} onExtensions={() => { location.hash = "/extensions" }} />}
       </main>
     </div>
     {action && <ActionDialog action={action} busy={busy} close={() => setAction(null)} confirm={confirm} />}

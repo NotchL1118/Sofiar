@@ -5,6 +5,7 @@ import { join } from "node:path"
 import { text as readText } from "node:stream/consumers"
 import { createModels, fauxAssistantMessage, fauxProvider } from "@earendil-works/pi-ai"
 import { createKernel, createModelRuntime, type HostAPI, type SofiaConfig } from "@sofia/core"
+import usage from "@sofia/ext-usage"
 import { afterEach, expect, it, vi } from "vitest"
 import { WebSocket } from "ws"
 import { SUPPORTED_APIS } from "../../daemon/src/config.ts"
@@ -20,7 +21,7 @@ afterEach(async () => {
   cleanup = undefined
 })
 
-async function boot({ diskTimeline = false }: { diskTimeline?: boolean } = {}) {
+async function boot({ diskTimeline = false, usageEnabled = false }: { diskTimeline?: boolean; usageEnabled?: boolean } = {}) {
   port++
   const home = mkdtempSync(join(tmpdir(), "sofia-admin-"))
   const staticDir = mkdtempSync(join(tmpdir(), "sofia-admin-static-"))
@@ -44,7 +45,7 @@ async function boot({ diskTimeline = false }: { diskTimeline?: boolean } = {}) {
     dbPath: diskTimeline ? join(home, "timeline.db") : ":memory:",
     models: createModelRuntime(models, { model: faux.getModel() }),
     host,
-    extensions: [{ def: trace }, { def: admin, config: { port, staticDir } }],
+    extensions: [{ def: trace }, ...(usageEnabled ? [{ def: usage }] : []), { def: admin, config: { port, staticDir } }],
   })
   await kernel.start()
   cleanup = async () => {
@@ -78,7 +79,7 @@ it("配置目录包含内置模型、daemon 支持的 API 和未启用的官方�
   })
   expect(body.officialExtensions.map((ext: { use: string }) => ext.use)).toEqual([
     "@sofia/ext-persona", "@sofia/ext-memory-md", "@sofia/ext-compaction", "@sofia/ext-telegram",
-    "@sofia/ext-desktop", "@sofia/ext-heartbeat", "@sofia/ext-trace", "@sofia/ext-admin",
+    "@sofia/ext-desktop", "@sofia/ext-heartbeat", "@sofia/ext-trace", "@sofia/ext-usage", "@sofia/ext-admin",
   ])
   for (const name of ["memory-md", "compaction"]) {
     const extension = body.officialExtensions.find((ext: { name: string }) => ext.name === name)
@@ -279,6 +280,30 @@ it("事件流 WebSocket、Timeline 浏览（不带图片数据）、Trace 查询
   expect(runs.map((r: any) => r.kind)).toEqual(["run_start", "run_end"])
   expect((await t.call("GET", `/api/trace?runId=${runs[0].run_id}&limit=5`)).body).toHaveLength(5)
   expect((await t.call("GET", "/api/trace?since=99999999999999")).body).toEqual([])
+})
+
+it("未启用用量统计时，接口返回空的近七日报表", async () => {
+  const t = await boot()
+  expect(await t.call("GET", "/api/usage")).toMatchObject({
+    status: 200,
+    body: { enabled: false, hasDb: false, range: "7d", summary: { requests: 0 }, series: [], byModel: [], bySource: [] },
+  })
+})
+
+it("用量统计按起止时间筛选请求，并按浏览器本地日期聚合", async () => {
+  const t = await boot({ usageEnabled: true })
+  const midnight = Date.UTC(2026, 3, 11, 16) // UTC+8 的 4 月 12 日零点
+  for (const at of [midnight - 1, midnight, midnight + 1]) {
+    t.kernel.events.emit({ type: "llm_request", at, model: "test", tokens: 30, cost: 0.25 })
+  }
+  expect(await t.call("GET", `/api/usage?range=all&tzOffsetMin=-480&since=${midnight}&until=${midnight}`)).toMatchObject({
+    status: 200,
+    body: {
+      enabled: true, hasDb: true, range: "all", summary: { requests: 1, totalTokens: 30, costUsd: 0.25 },
+      series: [{ label: "04-12", requests: 1 }], byModel: [{ model: "test", requests: 1 }], bySource: [{ source: "main" }],
+    },
+  })
+  expect((await t.call("GET", "/api/usage?range=unknown")).status).toBe(400)
 })
 
 it("前端路由回退至首页，静态资源使用对应的 MIME 类型", async () => {
