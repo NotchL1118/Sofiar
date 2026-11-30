@@ -1,6 +1,6 @@
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { closeSync, existsSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
-import { dirname, join, relative, resolve, sep } from "node:path"
+import { join } from "node:path"
 import type { SofiaConfig } from "@sofia/core"
 import { HttpError } from "./http.ts"
 
@@ -135,40 +135,4 @@ export function updateSecrets(home: string, body: unknown) {
   }
   writeAtomic(path, JSON.stringify(out, null, 2) + "\n", 0o600)
   return { ok: true }
-}
-
-function personaPath(home: string, config: SofiaConfig) {
-  const configured = extensionConfig(config, "ext-persona").file
-  const file = typeof configured === "string" && configured.trim() ? configured : "persona.md"
-  const target = resolve(home, file)
-  const outside = "persona file must be inside SOFIA_HOME"
-  if (!target.startsWith(resolve(home) + sep)) throw new HttpError(400, outside)
-  // 新文件也要检查已有父目录的真实位置，符号链接不能越过数据目录。
-  let existing = target
-  while (!existsSync(existing)) existing = dirname(existing)
-  const realHome = realpathSync(home)
-  const realTarget = resolve(realpathSync(existing), relative(existing, target))
-  if (!realTarget.startsWith(realHome + sep)) throw new HttpError(400, outside)
-  const targetStat = statSync(target, { throwIfNoEntry: false })
-  for (const path of [join(realHome, "secrets.json"), join(realHome, "secrets.json.tmp")]) {
-    const secretStat = statSync(path, { throwIfNoEntry: false })
-    if (realTarget === path || (targetStat && secretStat?.dev === targetStat.dev && secretStat.ino === targetStat.ino)) {
-      throw new HttpError(400, "persona file cannot be a secrets file")
-    }
-  }
-  return { file, target }
-}
-
-export function readPersona(home: string, config: SofiaConfig) {
-  const { file, target } = personaPath(home, config)
-  const exists = existsSync(target) && statSync(target).isFile()
-  return { file, exists, content: exists ? readFileSync(target, "utf8") : "" }
-}
-
-export function writePersona(home: string, config: SofiaConfig, body: unknown) {
-  if (!isObject(body) || typeof body.content !== "string") throw new HttpError(400, "expected string content")
-  const { file, target } = personaPath(home, config)
-  mkdirSync(dirname(target), { recursive: true })
-  writeAtomic(target, body.content)
-  return { ok: true, file }
 }

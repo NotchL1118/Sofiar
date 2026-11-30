@@ -45,7 +45,7 @@ Sofia 的一切功能都是 Extension，内核只暴露 `SofiaAPI`（`packages/c
 - 页面沙箱隔离（iframe）。
 - 流式响应、文件下载类接口。
 - Panel 页面热更新（HMR）。
-- 内置页面（概览、扩展管理、配置中心、人设设定、Timeline）的迁移。
+- 当时内置页面（概览、扩展管理、配置中心、人设设定、Timeline）的迁移。人设页的后续调整见 Q9。
 - Panel 深链（`#/p/<name>?…` 传参）与 Timeline → Trace 的"查看轨迹"跳转。本次删除"查看轨迹"，深链等真有需要时再定（Q25）。
 
 ---
@@ -334,7 +334,7 @@ export default defineConfig({
 | Q6 | 路由强制前缀 `/api/ext/<扩展名>` | — |
 | Q7 | handler 只收发 JSON，不暴露 Node 的 req/res | 暴露原生对象：传输方式无法替换，安全检查分散 |
 | Q8 | Trace、Usage 作为第一批使用者迁回各自扩展 | 不迁：机制没有真实使用者验证 |
-| Q9 | 内置页面留在 admin-web | 它们对应内核/宿主概念（config、persona、timeline.db），不属于某个扩展 |
+| Q9 | 首批迁移保留内置页面。人设设定页及其读写接口后续已迁回 ext-persona，由该扩展通过 Panel 提供 | 概览、扩展管理、配置中心和 Timeline 对应内核或宿主概念，仍由 admin-web 提供 |
 | Q10 | 页面是预构建 ES 模块，admin 挂载入口所在目录 | admin-web 构建时打包官方扩展页面：只有官方扩展能有页面，违背目标 |
 | Q11 | 每个页面打包自己的 React（构建时共享 UI 包） | import map 运行时共享：React 版本必须与外壳一致，构建配置复杂。本地页面不在乎体积；样式"风格类似"即可 |
 | Q13 / Q25 | 删除 Timeline 的"查看轨迹"链接，不做深链 | 审核者建议约定 `#/p/<name>?…` 归 Panel 解析、经 `ctx.params` 传入并保留链接（约十几行）。Owner 决定以后需要时再做，避免本次增加复杂度 |

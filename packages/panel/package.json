@@ -6,6 +6,7 @@
   "exports": {
     ".": { "types": "./src/index.d.ts" },
     "./react": "./src/react.tsx",
+    "./vite": "./src/vite.ts",
     "./base.css": "./base.css"
   },
   "scripts": {

@@ -1,4 +1,5 @@
 import type { ClientRequest, IncomingMessage } from "node:http"
+import { browserDirectives } from "@sofia/panel/vite"
 import tailwindcss from "@tailwindcss/vite"
 import { defineConfig } from "vite"
 
@@ -12,7 +13,10 @@ function forwardLocalOrigin(proxyReq: ClientRequest, req: IncomingMessage) {
 }
 
 export default defineConfig({
-  plugins: [tailwindcss()],
+  plugins: [tailwindcss(), browserDirectives],
+  build: {
+    rollupOptions: { output: { manualChunks: { "react-dom": ["react-dom/client"] } } },
+  },
   server: {
     host: "127.0.0.1",
     proxy: {

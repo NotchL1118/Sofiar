@@ -70,7 +70,7 @@ Vite 使用 library 模式，JS 入口约定为 `dist/panel/index.js`，独立�
 新建带页面的官方扩展时，照 `packages/ext-usage` 补齐这几处：
 
 1. `package.json`：scripts 加 `"build:panel": "vite build -c panel/vite.config.ts"`，`typecheck` 改为 `tsc -p tsconfig.json && tsc -p panel/tsconfig.json`；devDependencies 加 `@sofia/panel`、`react`、`react-dom`、`@types/react`、`@types/react-dom`、`vite`、`typescript`（版本与 ext-usage 一致）。
-2. 复制 `panel/vite.config.ts`、`panel/tsconfig.json`，写 `panel/index.ts` 与页面组件。
+2. 复制 `panel/vite.config.ts`、`panel/tsconfig.json`，写 `panel/index.ts` 与页面组件。Vite 配置使用 `@sofia/panel/vite` 的 `browserDirectives` 在浏览器构建时移除 Radix 和 Lucide 的 React 服务端组件边界标记。
 3. 根目录 `package.json` 的 `build` 脚本加上 `pnpm --filter <包名> build:panel`。
 4. 页面里的纯逻辑测试放在 `panel/**/*.test.ts`，并加进该包 `vitest.config.ts` 的 `include`（见 ext-trace）。
 

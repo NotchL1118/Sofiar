@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs"
 import { request, type IncomingMessage } from "node:http"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
@@ -159,33 +159,6 @@ it("密钥文件损坏或请求 JSON 无效时隐藏原文", async () => {
   const badBody = await fetch(t.base + "/api/secrets", { method: "PUT", body: invalid })
   expect(badBody.status).toBe(400)
   expect(await badBody.json()).toEqual({ error: "invalid JSON body" })
-})
-
-it("人设文件可创建和更新，按当前配置选择路径", async () => {
-  const t = await boot()
-  const url = "/api/persona"
-  expect(await t.call("GET", url)).toEqual({ status: 200, body: { file: "persona.md", exists: false, content: "" } })
-  expect((await t.call("PUT", url, { content: 3 })).status).toBe(400)
-  const file = "personas/test.md"
-  await t.call("PUT", "/api/config", { ...t.config, extensions: [{ use: "./ext-persona/src/index.ts", config: { file } }] })
-  for (const content of ["第一版\n", "第二版\n", ""]) {
-    expect(await t.call("PUT", url, { content })).toEqual({ status: 200, body: { ok: true, file } })
-    expect(await t.call("GET", url)).toEqual({ status: 200, body: { exists: true, file, content } })
-    expect(readFileSync(join(t.home, file), "utf8")).toBe(content)
-  }
-})
-
-it("人设文件不能越出数据目录或指向密钥文件", async () => {
-  const t = await boot()
-  symlinkSync(t.staticDir, join(t.home, "linked"))
-  writeFileSync(join(t.home, "secrets.json"), '{"secrets":{"KEY":"private-fixture"}}')
-  symlinkSync("secrets.json", join(t.home, "alias.md"))
-  for (const file of ["../evil.md", "linked/new.md", "secrets.json", "alias.md"]) {
-    await t.call("PUT", "/api/config", { ...t.config, extensions: [{ use: "@sofia/ext-persona", config: { file } }] })
-    const error = file === "../evil.md" || file.startsWith("linked/") ? "persona file must be inside SOFIA_HOME" : "persona file cannot be a secrets file"
-    expect(await t.call("GET", "/api/persona")).toEqual({ status: 400, body: { error } })
-    expect(await t.call("PUT", "/api/persona", { content: "test" })).toEqual({ status: 400, body: { error } })
-  }
 })
 
 it("托管静态文件；读写配置（校验失败 400）；扩展列表；停止 / 压缩 / 重启", async () => {

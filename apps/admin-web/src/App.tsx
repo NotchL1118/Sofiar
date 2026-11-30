@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useState } from "react"
-import { Boxes, Check, ChevronRight, CircleAlert, Cpu, FilePenLine, History, Layers3, LayoutDashboard, LoaderCircle, Menu, Monitor, Moon, RotateCw, SlidersHorizontal, Square, Sun, X } from "lucide-react"
+import { Boxes, Check, ChevronRight, CircleAlert, Cpu, History, Layers3, LayoutDashboard, LoaderCircle, Menu, Monitor, Moon, RotateCw, SlidersHorizontal, Square, Sun, X } from "lucide-react"
 import { Dialog, SegmentedControl } from "@sofia/panel/react"
 import { DynamicIcon, dynamicIconImports, type IconName } from "lucide-react/dynamic"
 import { version } from "../package.json"
@@ -9,13 +9,11 @@ import { Overview } from "./Overview"
 import PanelHost from "./PanelHost"
 import Timeline from "./timeline/Timeline"
 import ConfigCenter from "./config/ConfigCenter"
-import Persona from "./persona/Persona"
 
 const navigation = [
   { id: "overview", label: "概览", icon: LayoutDashboard },
   { id: "extensions", label: "扩展管理", icon: Boxes },
   { id: "config", label: "配置中心", icon: SlidersHorizontal },
-  { id: "persona", label: "人设设定", icon: FilePenLine },
   { id: "timeline", label: "Timeline", icon: History },
 ] as const
 type Page = typeof navigation[number]["id"] | `p/${string}`
@@ -148,7 +146,6 @@ export default function App() {
         {page === "overview" && <Overview admin={admin} onExtensions={() => { location.hash = "/extensions" }} />}
         {page === "timeline" && <Timeline eventVersion={admin.eventVersion} />}
         {(visited.has("config") || visited.has("extensions")) && <div className="cfg-host" hidden={page !== "config" && page !== "extensions"}><ConfigCenter page={page === "extensions" ? "extensions" : "config"} connected={admin.connected} onSaved={admin.loadConfig} restart={admin.restart} notify={notify} /></div>}
-        {visited.has("persona") && <div hidden={page !== "persona"}><Persona active={page === "persona"} notify={notify} /></div>}
       </main>
     </div>
     {action && <ActionDialog action={action} busy={busy} close={() => setAction(null)} confirm={confirm} />}

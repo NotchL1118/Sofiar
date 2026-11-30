@@ -10,7 +10,7 @@ import { dirname, extname, join, normalize, resolve, sep } from "node:path"
 import { defineExtension, type RunInfo, type SofiaConfig } from "@sofia/core"
 import { type WebSocket, WebSocketServer } from "ws"
 import { getCatalog } from "./catalog.ts"
-import { listSecrets, readPersona, updateSecrets, writePersona } from "./home-files.ts"
+import { listSecrets, updateSecrets } from "./home-files.ts"
 import { HttpError, readBody } from "./http.ts"
 import { Panels } from "./panels.ts"
 import { queryTimeline, timelineMeta } from "./timeline.ts"
@@ -95,12 +95,6 @@ export default defineExtension<AdminConfig>({
           return await listSecrets(sofia.home, sofia.host.readConfig())
         case "PUT /api/secrets":
           return updateSecrets(sofia.home, await readBody(req))
-        case "GET /api/persona":
-          return readPersona(sofia.home, sofia.host.readConfig())
-        case "PUT /api/persona": {
-          const body = await readBody(req)
-          return writePersona(sofia.home, sofia.host.readConfig(), body)
-        }
         case "GET /api/config":
           return sofia.host.readConfig()
         case "PUT /api/config": {

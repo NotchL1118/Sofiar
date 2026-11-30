@@ -77,7 +77,7 @@ packages/
   core/             内核：Queue、调度、渲染、Timeline、Agent 封装、Hook、SofiaAPI 类型
   daemon/           入口：读取配置、加载扩展（jiti）、监督重启、CLI
   panel/            Panel 契约、React 适配器、共享组件与样式
-  ext-persona/      人设 Section
+  ext-persona/      人设 Section、人设设定 Panel
   ext-compaction/   官方 LLM 摘要压缩
   ext-memory-md/    默认记忆（memory.md）
   ext-trace/        trace.db 的写入与查询、Trace 轨迹 Panel
@@ -559,9 +559,10 @@ pi-agent-core 的原始事件（`agent_start` `turn_start` `turn_end` `message_s
 
 ### 10.1 ext-persona
 
-从数据目录读取 `persona.md`，注册 `persona` Section（每次调用读文件，内容不变则无补丁）。人设包含群聊和跨 Room 的隐私约定。标准提示词和视觉设定见[人设文档](persona.md)。
+注册 `persona` Section，每次调用都读取人设文件，内容不变则无补丁。人设包含群聊和跨 Room 的隐私约定。标准提示词和视觉设定见[人设文档](persona.md)。
 
 - 配置 `file`（默认 `persona.md`，相对数据目录）指定人设文件；准备多份人设（如 `personas/a.md`、`personas/b.md`）时改这一项即可切换，重启生效。直接改文件内容则在下一个 Run 生效。
+- ext-persona 通过 Panel 提供「人设设定」页面和 `GET /api/ext/persona/file`、`PUT /api/ext/persona/file`。页面与 Section 使用同一份启动配置。接口只允许读写数据目录内的人设文件，拒绝指向密钥文件及其临时文件的路径，保存时原子替换文件。
 - 切换的只是 `persona` Section：Timeline 与 memory.md 不变（ADR-0001，一个人格一条 Timeline），她仍记得用旧人设说过的话。想要一个全新的人，应换一个数据目录（§2.3）。
 - 文件不存在或为空时不注册内容（Section 移除），记一条 warn。
 
@@ -653,7 +654,7 @@ ext-trace 的 Panel 提供 `GET /api/ext/trace/events`，从 `trace.db` 按 Run�
 - 独立的「扩展管理」页按配置顺序展示 Hook、Section 的执行顺序，右侧显示所选扩展的运行状态、错误和配置定义驱动的表单。此页与「配置中心」共用 config.json 草稿、校验和保存栏。
 - 「配置中心」默认打开「供应商设置」，每个供应商直接管理自身的 API Key，删除供应商时一并移除其存储密钥。「模型设置」编辑 `config.model`，并结合 `/api/extensions` 与 `/api/catalog` 的 `xSofia: "model-ref"` 字段展示扩展模型分配。省略扩展的模型字段即跟随主对话模型。「密钥管理」仅管理扩展命名密钥（如 `TELEGRAM_BOT_TOKEN`），其余页签管理内核与压缩预算和原始 JSON。
 - 供应商密钥与扩展密钥均通过 `/api/secrets` 独立写入，读取时只返回文件及环境变量中的设置状态。配置和密钥在 Daemon 重启后生效。监督进程负责重新拉起子进程。
-- 人设页通过 `/api/persona` 读写当前配置的人设文件，用 React 元素预览 Markdown。人设 Extension 在下个 Run 读取更新后的 Section。
+- 「人设设定」由 ext-persona 提供，工作台在 `#/p/persona` 加载该 Panel（§10.1）。切页后返回，页面会恢复当前标签页暂存的草稿。若磁盘内容已变化，用户可载入新版或保留草稿。
 - 后端校验本地 Host 和同源 Origin，响应省略图片数据。前端将 Timeline、事件、人设与配置中的文本作为 React 文本节点显示。请求与响应格式见[管理工作台接口文档](../apps/admin-web/README.md)。
 
 ### 10.9 ext-usage
