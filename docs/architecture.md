@@ -619,13 +619,25 @@ pi-agent-core 的原始事件（`agent_start` `turn_start` `turn_end` `message_s
 
 ### 10.6 ext-heartbeat
 
-按 `cron` 与"距上次 Owner Signal 超过 `idleHours`"产生 internal Signal（`low`）。**目标 Room 默认为 Owner 最近活跃的私聊 Room**：用 `sofia.timeline.query({ types: ["signal"], limit })` 取最近若干条，从新到旧找第一条 `sender.isOwner && room.kind === "direct"` 的 Signal，取其 `RoomRef`（不涉及内核改动）；找不到或配置 `target: "none"` 时无目标。提示语：
+扩展在每个整分钟检查空闲和定时提醒，两者同时命中也只发出一条低优先级的 internal Signal。
 
-> 现在是 {时间}，你已经 {N} 小时没和 Owner 说话了。可以考虑主动问候；如果不想打扰，只回复 `[[NO_REPLY]]`。
+- `idleHours` 是空闲提醒间隔，支持正小数，例如 `0.5` 表示 30 分钟。留空或设为非正数时关闭空闲提醒。Owner 在私聊或群里说话、任何心跳实际触发，都会重新开始计算间隔。启动时从 Timeline 最近 200 条 Signal 中恢复上次 Owner 发言和上次心跳的时间。若找不到 Owner 发言，从启动时开始计时。
+- `cron` 是本地时区的五段表达式列表，依次为分、时、日、月、周。例如 `0 9 * * *` 表示每天 9:00，`0 9 * * 1-5` 表示工作日 9:00。非法表达式记警告后忽略。
+- `quietHours` 使用本地 24 小时制 `HH:MM-HH:MM`，范围为 `00:00` 至 `23:59`。起始分钟包含在内，结束分钟恢复提醒。例如 `13:00-14:00` 从 14:00 起恢复，`23:00-08:00` 从次日 08:00 起恢复。时段内跳过所有心跳，保留上次触发时间。结束时若空闲间隔已到，当分钟就触发。错过的 cron 不补发。格式非法或起止相同会记警告并忽略该时段。
+- `target` 默认为 `"owner"`。扩展从最近 200 条 Signal 中找到 Owner 最后一次发言的私聊 Room，作为 Focus Room 自动投递回复。找不到私聊，或显式设置 `"none"` 时，心跳没有 Focus Room，Sofia 可自行调用 `telegram_send` 或 `desktop_send` 发送消息。
 
-每分钟整点检查一次。空闲提醒在触发后，每隔 `idleHours` 再提醒一次，Owner 说话即重新计时（状态从 Timeline 恢复，重启不丢）；距 Owner 上次说话不足 1 小时时省略"已经 N 小时"那半句。cron 为 5 段表达式、本地时区，非法的表达式记 warn 后忽略。
+`prompt` 可自定义唤醒提示词，省略、空字符串或纯空白均使用以下模板。自定义时建议保留 `[[NO_REPLY]]`，让 Sofia 可以选择保持沉默。
 
-有目标 Room 时，该 Room 即 Focus Room，回复自动投递；无目标时不自动投递，她若要说话就用 `telegram_send` / desktop 工具。
+> 现在是 {time}，{idle}如果顺着最近聊过的事真有话想说、或冒出想分享的念头，可以自然开口；刚聊完不久或没什么特别想说的，就只回复 [[NO_REPLY]]，不必为了打卡而问候。
+
+占位符在触发时替换一遍。空闲时长始终按距 Owner 上次发言计算。
+
+| 占位符 | 替换内容 |
+| --- | --- |
+| `{time}` | 当前本地日期、时间和 UTC 偏移，由 `formatTime(now)` 生成。 |
+| `{idle}` | 从未收到 Owner 发言时填入 `你还没有和 Owner 说过话。`。满一小时后填入 `你已经 N 小时没和 Owner 说话了。`，N 取整小时数。不满一小时但已满 10 分钟，或已达到所设空闲间隔且至少满 1 分钟时，填入 `你已经 N 分钟没和 Owner 说话了。`，N 取整分钟数。其余时候为空。 |
+| `{idleHours}` | 相隔小时数，四舍五入至最多一位小数，例如 `0.5`、`6`。未有 Owner 发言时为 `0`。 |
+| `{idleMinutes}` | 相隔的整分钟数，例如 `30`、`360`。未有 Owner 发言时为 `0`。 |
 
 ### 10.7 ext-trace
 

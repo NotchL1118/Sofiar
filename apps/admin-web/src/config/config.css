@@ -51,6 +51,7 @@
 .cfg-raw, .cfg-json-small { font-family: var(--font-mono, ui-monospace, monospace) !important; line-height: 1.65 !important; resize: vertical; }
 .cfg-raw { min-height: 62vh; tab-size: 2; }
 .cfg-json-small { min-height: 100px; }
+.cfg-page .cfg-textarea { min-height: 6em; line-height: 1.5; resize: vertical; }
 .cfg-alert { border: 1px solid var(--border); padding: 12px 16px; border-radius: 8px; }
 .cfg-page .cfg-error, .cfg-page .cfg-danger, .cfg-status-error { color: var(--danger); font-size: 13px; overflow-wrap: anywhere; }
 .cfg-page .cfg-good, .cfg-status-loaded { color: var(--accent); background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 24%, var(--border)); }

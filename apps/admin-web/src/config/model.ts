@@ -23,11 +23,14 @@ export interface Schema {
   default?: unknown
   xSofia?: string
   type?: string
+  title?: string
   description?: string
   properties?: Record<string, Schema>
   items?: Schema
   required?: readonly string[]
   enum?: readonly unknown[]
+  oneOf?: readonly { const?: unknown; title?: string }[]
+  examples?: readonly unknown[]
 }
 export interface ExtensionInfo {
   name: string

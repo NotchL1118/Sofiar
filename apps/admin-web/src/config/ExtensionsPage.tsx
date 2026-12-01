@@ -40,24 +40,49 @@ function JsonField({ label, value, onChange, reportInvalid }: {
     }} />{error && <span role="alert" className="cfg-error">JSON 格式有误</span>}</Field>
 }
 
-function SchemaField({ name, schema, value, onChange, reportInvalid, controls }: {
-  controls: { config: Config; catalog: Catalog; providerSecrets?: Record<string, ProviderSecret>; goProviders: () => void }; name: string; schema: Schema; value: unknown; onChange: (value: unknown) => void; reportInvalid: ReportInvalid
+function choiceKey(value: unknown) {
+  // Object keys may appear in a different order in the saved configuration and the schema.
+  return JSON.stringify(value, (_key, item: unknown) => isObject(item)
+    ? Object.fromEntries(Object.keys(item).sort().map(key => [key, item[key]])) : item)
+}
+
+function SchemaField({ name, required, schema, value, onChange, reportInvalid, controls }: {
+  controls: { config: Config; catalog: Catalog; providerSecrets?: Record<string, ProviderSecret>; goProviders: () => void }; name: string; required?: boolean; schema: Schema; value: unknown; onChange: (value: unknown) => void; reportInvalid: ReportInvalid
 }) {
   const id = useId()
   const [integerError, setIntegerError] = useState(false)
   useEffect(() => () => reportInvalid(id, false), [id, reportInvalid])
+  const title = typeof schema.title === "string" ? schema.title.trim() : ""
+  const label = (title || name) + (required ? " *" : "")
   const hint = typeof schema.description === "string" ? schema.description : undefined
-  if (isModelSchema(schema)) return <div className="cfg-stack-tight"><strong>{name}</strong>{hint && <small className="muted">{hint}</small>}
+  if (isModelSchema(schema)) return <div className="cfg-stack-tight"><strong>{label}</strong>{hint && <small className="muted">{hint}</small>}
     <ExtensionModel {...controls} value={value} onChange={onChange} /></div>
-  if (Array.isArray(schema.enum)) {
-    const index = schema.enum.findIndex((option) => JSON.stringify(option) === JSON.stringify(value))
-    return <Field label={name} hint={hint}><Select label={name} value={index < 0 ? "" : String(index)}
-      options={[{ value: "", label: "默认 / 不设" }, ...schema.enum.map((option, i) => ({ value: String(i), label: typeof option === "string" ? option : pretty(option) }))]}
-      onChange={key => onChange(key === "" ? undefined : schema.enum?.[Number(key)])} /></Field>
+  let choices: Schema["oneOf"]
+  if (Array.isArray(schema.oneOf) && schema.oneOf.length > 0
+    && schema.oneOf.every(option => isObject(option) && Object.hasOwn(option, "const"))) {
+    choices = schema.oneOf
+  } else if (Array.isArray(schema.enum)) {
+    choices = schema.enum.map(option => ({ const: option }))
   }
-  if (schema.type === "string") return <Field label={name} hint={hint}><Input value={typeof value === "string" ? value : ""}
-    onChange={(e) => onChange(e.target.value || undefined)} /></Field>
-  if (schema.type === "number" || schema.type === "integer") return <Field label={name} hint={hint}><NumberInput step={schema.type === "integer" ? 1 : "any"}
+  if (choices) {
+    const current = choiceKey(value)
+    const index = choices.findIndex(option => choiceKey(option.const) === current)
+    const options = choices.map(({ const: option, title }, i) => {
+      const fallback = typeof option === "string" ? option : pretty(option)
+      return { value: String(i), label: typeof title === "string" && title.trim() ? title : fallback }
+    })
+    return <Field label={label} hint={hint}><Select label={label} value={index < 0 ? "" : String(index)}
+      options={[{ value: "", label: "默认 / 不设" }, ...options]}
+      onChange={key => onChange(key === "" ? undefined : choices[Number(key)]?.const)} /></Field>
+  }
+  if (schema.type === "string") {
+    const text = typeof value === "string" ? value : ""
+    return <Field label={label} hint={hint}>{schema.xSofia === "textarea"
+      ? <textarea className="cfg-textarea" value={text} placeholder={typeof schema.examples?.[0] === "string" ? schema.examples[0] : undefined}
+        onChange={e => onChange(e.target.value || undefined)} />
+      : <Input value={text} onChange={e => onChange(e.target.value || undefined)} />}</Field>
+  }
+  if (schema.type === "number" || schema.type === "integer") return <Field label={label} hint={hint}><NumberInput step={schema.type === "integer" ? 1 : "any"}
     value={typeof value === "number" ? value : ""} aria-invalid={integerError} onChange={(e) => {
       const number = e.target.valueAsNumber
       const invalid = schema.type === "integer" && Number.isFinite(number) && !Number.isInteger(number)
@@ -65,21 +90,21 @@ function SchemaField({ name, schema, value, onChange, reportInvalid, controls }:
       reportInvalid(id, invalid)
       onChange(Number.isFinite(number) ? number : undefined)
     }} />{integerError && <span className="cfg-error">请输入整数</span>}</Field>
-  if (schema.type === "boolean") return <div className="cfg-stack-tight"><strong>{name}</strong><div className="cfg-actions">
-    <Switch label={name} checked={value === true || (value === undefined && schema.default === true)} onChange={onChange} />
+  if (schema.type === "boolean") return <div className="cfg-stack-tight"><strong>{label}</strong><div className="cfg-actions">
+    <Switch label={label} checked={value === true || (value === undefined && schema.default === true)} onChange={onChange} />
     <span>{value === undefined ? "使用默认值" : value ? "开启" : "关闭"}</span>
     {value !== undefined && <button className="cfg-link" onClick={() => onChange(undefined)}>恢复默认</button>}</div>{hint && <small className="muted">{hint}</small>}</div>
   if (schema.type === "array" && schema.items?.type === "string") {
     const items: string[] = Array.isArray(value) && value.every((item) => typeof item === "string") ? value : []
-    return <div className="cfg-array"><div className="cfg-subheading"><strong>{name}</strong>
+    return <div className="cfg-array"><div className="cfg-subheading"><strong>{label}</strong>
       <button className="btn" onClick={() => onChange([...items, ""])}><Plus size={14} />添加值</button></div>
       {hint && <small>{hint}</small>}
-      {items.map((item, i) => <div className="cfg-inline-form" key={i}><Input aria-label={name + " " + (i + 1)} value={item}
+      {items.map((item, i) => <div className="cfg-inline-form" key={i}><Input aria-label={label + " " + (i + 1)} value={item}
         onChange={(e) => onChange(items.map((entry, n) => n === i ? e.target.value : entry))} />
-        <Remove label={"移除 " + name + " " + (i + 1)} onClick={() => onChange(items.filter((_, n) => n !== i))} /></div>)}
+        <Remove label={"移除 " + label + " " + (i + 1)} onClick={() => onChange(items.filter((_, n) => n !== i))} /></div>)}
     </div>
   }
-  return <JsonField label={name + " · JSON"} value={value} onChange={onChange} reportInvalid={reportInvalid} />
+  return <JsonField label={label + " · JSON"} value={value} onChange={onChange} reportInvalid={reportInvalid} />
 }
 
 const statuses = { loaded: "已加载", disabled: "已禁用", error: "加载错误", pending: "待重启生效" }
@@ -154,7 +179,7 @@ export default function ExtensionsPage({ config, onChange, catalog, info, provid
             <div className="cfg-inset cfg-stack">
               {runtime?.error && <div role="alert" className="error-box whitespace-pre-wrap break-words">{runtime.error}</div>}
               {properties && Object.keys(properties).length && (entry.config === undefined || isObject(entry.config)) ? Object.entries(properties).map(([key, field]) =>
-                <SchemaField key={key} name={schema?.required?.includes(key) ? key + " *" : key} schema={field}
+                <SchemaField key={key} name={key} required={schema?.required?.includes(key)} schema={field}
                   controls={{ config, catalog, providerSecrets, goProviders }} value={settings[key]} reportInvalid={reportInvalid}
                   onChange={value => replace(index, { ...entry, config: updateField(settings, key, value) })} />)
                 : <JsonField label="扩展配置 · JSON" value={entry.config} reportInvalid={reportInvalid}
