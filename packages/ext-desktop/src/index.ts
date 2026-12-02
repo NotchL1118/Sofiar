@@ -229,7 +229,8 @@ export default defineExtension<DesktopConfig>({
             if (!options.includes(p.name)) throw new Error(`没有这个${kind === "expression" ? "表情" : "动作"}：${p.name}`)
             if (clients.size === 0) throw new Error("桌面客户端没有连接")
             broadcast({ type: kind, name: p.name })
-            return { content: [{ type: "text", text: "好了" }], details: undefined }
+            const receipt = kind === "expression" ? `已切换表情：${p.name}` : `已执行动作：${p.name}`
+            return { content: [{ type: "text", text: receipt }], details: undefined }
           },
         })
         registered.push(reg)
@@ -237,7 +238,11 @@ export default defineExtension<DesktopConfig>({
       }
       tool("expression", expressions, "做表情")
       tool("motion", motions, "做动作")
-      if (registered.length > 0) capabilityLines.push("表情和动作是说话时的点缀，想用再用，不必每次都用。")
+      if (registered.length > 0) {
+        capabilityLines.push(
+          "表情和动作是说话时的点缀，想用再用，不必每次都用。可以先调用表情或动作工具、下一轮再写出回复；如果调用时已经把想说的话写出来了，收到工具回执后无需再补话，直接回 [[NO_REPLY]] 即可。",
+        )
+      }
     }
 
     sofia.registerChannel({

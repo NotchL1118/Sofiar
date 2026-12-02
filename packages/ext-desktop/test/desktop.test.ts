@@ -147,6 +147,10 @@ it("hello 返回历史与当前状态，最近的形象能力生效，最后一�
   c.send({ type: "say", text: "笑一个" })
   await c.settle()
   expect(c.received.filter((m) => m.type === "expression" || m.type === "motion")).toEqual([{ type: "expression", name: "smile" }, { type: "motion", name: "wave" }])
+  expect(t.kernel.timeline.query({ types: ["toolResult"] }).map((e) => (e.data as { content: { text: string }[] }).content[0]?.text)).toEqual([
+    "已切换表情：smile",
+    "已执行动作：wave",
+  ])
   expect(c.received.filter((m) => m.type === "reply_end").map((m) => m.text)).toEqual(["在呢", "嘿"])
   expect(c.received.filter((m) => m.type === "run_state").slice(2).map((m) => m.status)).toEqual(["thinking", "speaking", "thinking", "speaking", "idle"])
   type Patch = { sections: Record<string, string>; toolsRemoved?: { name: string }[] }
@@ -154,6 +158,7 @@ it("hello 返回历史与当前状态，最近的形象能力生效，最后一�
   const active = patch().sections["channel:desktop"]
   expect(active).toContain("用 desktop_expression 可以做表情：smile、angry")
   expect(active).toContain("用 desktop_motion 可以做动作：wave")
+  expect(active).toContain("[[NO_REPLY]]")
   expect(active).not.toContain("old")
   await c.close()
   await disconnected
