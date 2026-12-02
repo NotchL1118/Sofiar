@@ -162,6 +162,7 @@ it("首条留言已弹出但工具结果尚未落盘时，重连窗口能连续�
   expect(t.entries(["toolResult"])).toHaveLength(0)
   const reopened = new DesktopWindow()
   reopened.receive({ type: "hello" })
+  expect(reopened.frames[0]).toMatchObject({ type: "history", items: [{ text: "留言一", proactive: true }] })
   await vi.advanceTimersByTimeAsync(1000)
   expect(reopened.visibleReplies).toEqual(messages)
 })

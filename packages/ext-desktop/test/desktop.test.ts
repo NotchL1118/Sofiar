@@ -200,7 +200,7 @@ it("desktop_send 在窗口开关时都把正文保存在工具结果中；重新
   const c = await t.connect()
   const history = await c.history()
   const { messages } = (first.data as { details: { messages: { text: string; at: number }[] } }).details
-  expect(history.items).toEqual(messages.map((message, index) => ({ seq: first.seq, id: `${first.id}#${index}`, role: "her", ...message })))
+  expect(history.items).toEqual(messages.map((message, index) => ({ seq: first.seq, id: `${first.id}#${index}`, role: "her", proactive: true, ...message })))
   await sendFromOtherRoom({ messages: [" 在线留言 "] })
   await c.flush()
   expect(c.received.at(-1)).toEqual({ type: "reply_end", proactive: true, text: "在线留言", at: expect.any(Number) })
@@ -231,7 +231,7 @@ it.each([false, true])("历史只展示桌面聊天，跨不可见条目向前�
   const newest = await c.history({ limit: 2 })
   expect(newest).toEqual({ type: "history", reset: true, hasMore: true, items: [
     { seq: reply.seq, id: reply.id + "#0", at: reply.at, role: "her", text: "好" },
-    { seq: proactive.seq, id: proactive.id + "#0", at: 300, role: "her", text: "想你" },
+    { seq: proactive.seq, id: proactive.id + "#0", at: 300, role: "her", text: "想你", proactive: true },
   ] })
   expect(await c.history({ beforeSeq: reply.seq, limit: 2 })).toEqual({
     type: "history", reset: false, hasMore: false, items: [{ seq: me.seq, id: "signal-id", at: 100, role: "me", text: "看", images: [image] }],

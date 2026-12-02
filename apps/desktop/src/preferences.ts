@@ -25,7 +25,7 @@ export function writePreference(key: string, value: string | null) {
   } catch { /* Preferences stay available for this window. */ }
 }
 
-export const themeNames = { system: "跟随系统", light: "暖白", dark: "暗色" }
+export const themeNames = { system: "跟随系统", light: "浅色", dark: "暗色" }
 export function useTheme() {
   const [theme, setTheme] = useState<Theme>(() => {
     const saved = readPreference("theme")

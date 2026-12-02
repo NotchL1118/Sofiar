@@ -13,6 +13,7 @@ export interface DesktopChatItem {
   role: "me" | "her"
   text: string
   images?: { data: string; mimeType: string }[]
+  proactive?: true
   at: number
 }
 
@@ -41,7 +42,10 @@ function project(entry: TimelineEntry): DesktopChatItem[] {
     if (!Array.isArray(details?.messages)) return []
     return details.messages.flatMap((message, index) => {
       if (typeof message?.text !== "string" || !message.text.trim()) return []
-      return [{ seq, id: `${id}#${index}`, at: typeof message.at === "number" ? message.at : at, role: "her", text: message.text }]
+      return [{
+        seq, id: `${id}#${index}`, at: typeof message.at === "number" ? message.at : at,
+        role: "her", text: message.text, proactive: true,
+      }]
     })
   }
   return []

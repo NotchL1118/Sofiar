@@ -189,7 +189,7 @@ export default defineExtension<DesktopConfig>({
         activeToolMessages.add(preview)
         try {
           const messages = await queue.enqueue(texts, (message) => {
-            preview.push(liveItem(message))
+            preview.push({ ...liveItem(message), proactive: true })
             broadcast({ type: "reply_end", ...message, proactive: true })
           })
           const text = messages.length === texts.length ? "已发送到桌面" : `已停止发送，发出 ${messages.length} 条`

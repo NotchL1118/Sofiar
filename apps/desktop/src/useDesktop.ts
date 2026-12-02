@@ -2,11 +2,11 @@ import { useCallback, useEffect, useReducer, useRef, useState } from "react"
 import { avatar } from "./avatar/placeholder"
 import { chatReducer, initialChatState, parseServerFrame, type ChatImage } from "./protocol"
 
-export type Connection = "offline" | "reconnecting" | "online"
+export type Connection = "connecting" | "offline" | "online"
 
 export function useDesktop(url: string, avatarReady: boolean) {
   const [chat, dispatch] = useReducer(chatReducer, initialChatState)
-  const [connection, setConnection] = useState<Connection>("offline")
+  const [connection, setConnection] = useState<Connection>("connecting")
   const [attempt, retry] = useReducer((n: number) => n + 1, 0)
   const socket = useRef<WebSocket | null>(null)
   const pageInFlight = useRef(false)
@@ -23,6 +23,7 @@ export function useDesktop(url: string, avatarReady: boolean) {
 
   useEffect(() => {
     if (!avatarReady) return
+    setConnection("connecting")
     let disposed = false
     let timer: ReturnType<typeof setTimeout>
     let delay = 1000
@@ -72,12 +73,11 @@ export function useDesktop(url: string, avatarReady: boolean) {
         socket.current = null
         finishPage()
         dispatch({ type: "disconnect" })
-        setConnection("reconnecting")
+        setConnection("offline")
         timer = setTimeout(connect, delay)
         delay = Math.min(delay * 2, 8000)
       }
     }
-    setConnection("offline")
     finishPage()
     dispatch({ type: "disconnect" })
     connect()

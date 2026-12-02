@@ -30,18 +30,26 @@ SOFIA_DESKTOP_DEV_URL=http://localhost:5173 pnpm --filter @sofia/desktop electro
 
 窗口右上角可设置连接地址并立即重连。「恢复默认」使用页面的 `?url=` 或 `ws://127.0.0.1:47822`。Electron 将 `SOFIA_DESKTOP_URL` 作为初始地址传入窗口。连接地址、主题与舞台折叠偏好保存在 localStorage。首次打开窄于 600px 的窗口会收起舞台。macOS 关闭窗口后可以从 Dock 唤回，退出应用时保存窗口位置和大小。
 
-Enter 发送，Shift + Enter 换行。可通过选择、粘贴或拖入添加最多 4 张图片。最长边超过 1600px 时会按比例缩放并以质量 0.85 编码为 WebP，必要时回退 JPEG。点击缩略图可放大，Esc 关闭预览。
+## 聊天窗口
+
+右上角主题按钮依次切换跟随系统、浅色和暗色。macOS 的舞台侧栏透出窗口后的颜色，其他平台使用不透明的灰色背景。立绘贴齐侧栏底边，以表情和动作回应，说话时身后浮现杏色光晕。拖动舞台或正文的顶栏均可移动窗口。
+
+消息居中排成一列，Sofia 的灰色气泡靠左，自己的浅杏色气泡靠右。悬停可见发送时间，跨天或相隔超过五分钟时显示时段分隔。主动发来的气泡上方标有「留言」。思考时流末显示三个跳动的点，开始说话后顶栏显示「正在输入…」。首次连接、更换地址或手动重连时，连接图标显示黄点。断开后显示红点，自动重试期间保持红色，连上后圆点消失。点击消息区的「重新连接」可立即重试。
+
+在底部悬浮输入框中按 Enter 发送，Shift + Enter 换行。回复期间可点击停止按钮。可通过选择、粘贴或拖入添加最多 4 张图片。最长边超过 1600px 时会按比例缩放并以质量 0.85 编码为 WebP，必要时回退 JPEG。点击缩略图可放大，Esc 关闭预览。
 
 ## 文件布局
 
 | 路径 | 职责 |
 |---|---|
-| `main.cjs` | Electron 窗口、位置保存、系统浏览器打开外链、隐藏窗口冒烟检查。渲染器启用沙箱与上下文隔离，使用 WebSocket 通信 |
+| `main.cjs` | Electron 窗口、macOS 原生侧栏材质和红绿灯、位置保存、系统浏览器打开外链、隐藏窗口冒烟检查。渲染器启用沙箱与上下文隔离 |
 | `index.html`、`vite.config.ts` | 严格 CSP 与相对资源路径，可直接用 `file://` 加载构建产物 |
-| `src/App.tsx`、`src/ChatStream.tsx`、`src/Composer.tsx`、`src/styles.css` | React 19 + TypeScript + Tailwind CSS v4 的舞台、聊天、主题、图片预览和输入 |
-| `src/useDesktop.ts`、`src/protocol.ts` | WebSocket 重连、历史分页、消息确认与输入状态 |
+| `src/main.tsx`、`src/App.tsx`、`src/styles.css` | React 入口与平台样式、顶栏、主题配色、拖放遮罩和图片预览 |
+| `src/Stage.tsx`、`src/avatar/types.ts`、`src/avatar/placeholder.ts`、`src/avatar/sofia.png` | 挂载 `SofiaAvatar`，用当前手绘立绘呈现呼吸、表情、动作和说话光晕 |
+| `src/ChatStream.tsx`、`src/Composer.tsx` | 气泡、时段分隔、留言标签、历史翻页的滚动位置，以及输入、附件和停止控件 |
+| `src/ConnectionMenu.tsx`、`src/preferences.ts` | 连接地址设置、主题与舞台折叠偏好 |
+| `src/useDesktop.ts`、`src/protocol.ts` | WebSocket 连接、自动重试、历史与实时消息解析、消息确认及回复状态 |
 | `src/markdown.tsx`、`src/images.ts` | 将 Markdown 转成 React 元素、安全外链、代码复制与图片处理 |
-| `src/avatar/types.ts`、`src/avatar/placeholder.ts`、`src/avatar/sofia.png` | `SofiaAvatar` 接口与方案 A 手绘立绘。舞台在 `#avatar` 中显示立绘、心情胶囊、说话状态和动作 |
 | `assets/icon.png` | 深靛紫流星 S 图标，供 Electron 窗口、macOS Dock 和网页标签使用 |
 | `packages/ext-desktop/src/index.ts`、`history.ts` | daemon 中的桌面 Channel、形象工具、主动留言和只读历史投影 |
 
@@ -62,14 +70,14 @@ Enter 发送，Shift + Enter 换行。可通过选择、粘贴或拖入添加最
 
 | type | 字段 | 行为 |
 |---|---|---|
-| `history` | `items`、`hasMore`、`reset` | 仅发给请求窗口。无游标时重置列表，带游标时向上补页并保持阅读位置 |
+| `history` | `items: { seq, id, role, text, images?, at, proactive?: true }[]`、`hasMore`、`reset` | 仅发给请求窗口。无游标时重置列表，带游标时向上补页并保持阅读位置。主动留言的每个气泡带 `proactive: true` |
 | `user_message` | `item`、`clientId?` | 广播 Owner 的消息。实时 item 的 seq 为 0，id 与 Signal 一致。发送窗口凭 clientId 确认已就地显示的气泡 |
 | `run_state` | `status`（`idle`、`thinking` 或 `speaking`）、`silenced?` | `thinking` 显示思考提示，`speaking` 显示「正在输入…」。桌面 Run 结束且已排队的气泡发完后回到 `idle`。成功消费 Owner 的消息且整轮没有发言时附带 `silenced`，静默提示约 5 秒 |
 | `reply_end` | `text`、`at`、`proactive?` | 每帧显示一个完整气泡。主动留言带 `proactive: true`。旧帧缺少时间戳时取窗口收到消息的时间 |
 | `expression`、`motion` | `name` | 交给形象接口处理 |
 | `error` | `message` | 显示行内错误提示。输入状态由 `run_state` 更新 |
 
-`history.items` 与 `user_message.item` 的字段为 `{ seq, id, role: "me" | "her", text, images?, at }`。时间为 Unix 毫秒。除握手、分页和单个请求错误外，实时消息广播给所有连接窗口。
+条目的 `role` 为 `"me"` 或 `"her"`，`at` 为 Unix 毫秒。`proactive` 仅出现在 `desktop_send` 发出的留言上。普通回复、旧版历史和 `user_message.item` 均可省略此字段。除握手、分页和单个请求错误外，实时消息广播给所有连接窗口。
 
 ### 回复与留言
 
@@ -90,7 +98,7 @@ Enter 发送，Shift + Enter 换行。可通过选择、粘贴或拖入添加最
 - Owner 的消息取自桌面 Room 中来源为 room 的 Signal，保留文字与图片。
 - Sofia 的常规回复取自桌面 Room 的 assistant 正文，包括由后台心跳引出的可见问候。历史与实时回复使用同一套分隔规则。过滤思考、工具调用、纯空白、整条 Silence Token 及出错或中止的回复。
 - 主动留言取自成功的 `desktop_send` 工具结果，按 `details.messages` 的数组顺序显示每条正文和时间。发起留言的 Run 可以关注其他 Room。
-- 内部心跳 Signal、Recall、系统补丁、Notice、压缩记录及其他工具结果不进入聊天。后台心跳选择静默时，窗口不会显示「她听到了」提示。
+- 内部心跳 Signal、Recall、系统补丁、Notice、压缩记录及其他工具结果不进入聊天。后台心跳选择静默时，窗口也不会显示「Sofia 看到了，这次没有回复」。
 
 ## 接入 Live2D
 

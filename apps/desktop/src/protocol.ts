@@ -9,6 +9,7 @@ export interface ChatItem {
   role: "me" | "her"
   text: string
   images?: ChatImage[]
+  proactive?: true
   at: number
 }
 
@@ -40,6 +41,7 @@ function isItem(value: unknown): value is ChatItem {
   return isRecord(value) && typeof value.id === "string" && typeof value.text === "string"
     && (value.role === "me" || value.role === "her") && isTimestamp(value.at)
     && typeof value.seq === "number" && Number.isSafeInteger(value.seq) && value.seq >= 0
+    && (value.proactive === undefined || value.proactive === true)
     && (value.images === undefined || (Array.isArray(value.images) && value.images.every(isImage)))
 }
 
@@ -77,8 +79,12 @@ export function parseServerFrame(raw: unknown): ServerFrame | null {
   }
 }
 
+interface DisplayItem extends ChatItem {
+  optimisticId?: string
+}
+
 export interface ChatState {
-  items: ChatItem[]
+  items: DisplayItem[]
   hasMore: boolean
   runState: RunStatus
   silenced: boolean
@@ -100,7 +106,7 @@ type ChatAction =
 
 const pendingId = (clientId: string) => `pending:${clientId}`
 
-function mergeHistory(page: ChatItem[], current: ChatItem[]): ChatItem[] {
+function mergeHistory(page: ChatItem[], current: DisplayItem[]): DisplayItem[] {
   const ids = new Set<string>()
   const unique = [...page, ...current].filter(item => {
     if (ids.has(item.id)) return false
@@ -131,7 +137,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         return pending ? { ...state, items: state.items.filter(item => item.id !== pending) } : state
       }
       const items = state.items.some(item => item.id === pending)
-        ? state.items.map(item => item.id === pending ? action.item : item)
+        ? state.items.map(item => item.id === pending ? { ...action.item, optimisticId: item.id } : item)
         : [...state.items, action.item]
       return { ...state, items, silenced: false }
     }
@@ -144,7 +150,10 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
     }
     case "reply_end": {
       const replyCount = state.replyCount + 1
-      const item: ChatItem = { seq: 0, id: `reply:${replyCount}`, role: "her", text: action.text, at: action.at }
+      const item: ChatItem = {
+        seq: 0, id: `reply:${replyCount}`, role: "her", text: action.text, at: action.at,
+        ...(action.proactive ? { proactive: true } : {}),
+      }
       return { ...state, replyCount, items: [...state.items, item], silenced: false }
     }
     case "disconnect":

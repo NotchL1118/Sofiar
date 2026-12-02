@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from "react"
 import * as Dialog from "@radix-ui/react-dialog"
-import { ImagePlus, MessageCircle, Monitor, Moon, PanelLeftClose, PanelLeftOpen, Sun, X } from "lucide-react"
+import { ImagePlus, Monitor, Moon, PanelLeftClose, PanelLeftOpen, Sun, X } from "lucide-react"
 import { Stage } from "./Stage"
 import { ChatStream } from "./ChatStream"
 import { Composer, useAttachments } from "./Composer"
@@ -30,10 +30,9 @@ export function App() {
   const StageIcon = collapsed ? PanelLeftOpen : PanelLeftClose
   const connected = desktop.connection === "online"
   const status = desktop.chat.runState
-  const isMac = /Mac/.test(navigator.platform)
 
-  return <div className={`desktop-app${collapsed ? " is-collapsed" : ""}${isMac ? " is-mac" : ""}`}>
-    <Stage connected={connected} runState={status} expression={desktop.expression} motion={desktop.motion} onReady={onReady} />
+  return <div className={`desktop-app${collapsed ? " is-collapsed" : ""}`}>
+    <Stage runState={status} expression={desktop.expression} motion={desktop.motion} onReady={onReady} />
     <main className="chat-pane"
       onDragEnter={event => {
         if (!event.dataTransfer.types.includes("Files")) return
@@ -55,10 +54,12 @@ export function App() {
         uploads.addFiles(Array.from(event.dataTransfer.files))
       }}>
       <header className="chat-header">
-        <button type="button" className="icon-button stage-toggle" aria-expanded={!collapsed} aria-controls="avatar"
-          title={collapsed ? "展开陪伴舞台" : "收起陪伴舞台"} aria-label={collapsed ? "展开陪伴舞台" : "收起陪伴舞台"} onClick={toggle}><StageIcon size={18} /></button>
-        <span className="header-room"><MessageCircle size={14} />桌面私聊</span>
-        {status !== "idle" && <span role="status" className="run-indicator"><i />{status === "thinking" ? "正在思考…" : "正在输入…"}</span>}
+        <button type="button" className="icon-button stage-toggle" aria-expanded={!collapsed} aria-controls="stage"
+          title={collapsed ? "展开陪伴舞台" : "收起陪伴舞台"} aria-label={collapsed ? "展开陪伴舞台" : "收起陪伴舞台"} onClick={toggle}><StageIcon /></button>
+        <div className="header-room">
+          桌面私聊
+          {status !== "idle" && <span role="status" className="run-indicator">{status === "thinking" ? "正在思考…" : "正在输入…"}</span>}
+        </div>
         <div className="header-actions">
           <ConnectionMenu url={url} connection={desktop.connection} apply={(next, restore) => {
             writePreference("wsUrl", restore ? null : next)
@@ -66,7 +67,7 @@ export function App() {
             else setUrl(next)
           }} />
           <button className="icon-button" type="button" title={`主题：${themeNames[theme]}（点击切换）`}
-            aria-label={`切换主题，当前${themeNames[theme]}`} onClick={cycle}><ThemeIcon size={18} /></button>
+            aria-label={`切换主题，当前${themeNames[theme]}`} onClick={cycle}><ThemeIcon /></button>
         </div>
       </header>
       <ChatStream desktop={desktop} preview={preview} />

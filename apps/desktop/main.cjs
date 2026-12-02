@@ -63,7 +63,13 @@ function createWindow() {
     show: !smoke,
     title: "Sofia",
     ...(appIcon ? { icon: appIcon } : {}),
-    ...(isMac ? { titleBarStyle: "hiddenInset", trafficLightPosition: { x: 16, y: 16 } } : {}),
+    ...(isMac ? {
+      titleBarStyle: "hiddenInset",
+      trafficLightPosition: { x: 16, y: 18 },
+      vibrancy: "sidebar",
+      visualEffectState: "active",
+      backgroundColor: "#00000000",
+    } : {}),
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
   })
   win.setMenuBarVisibility(false)
@@ -107,8 +113,8 @@ app.whenReady().then(async () => {
       try {
         const state = await win.webContents.executeJavaScript(`({
           avatar: Boolean(document.querySelector("#avatar")?.childElementCount),
-          status: Boolean(document.querySelector("#status")),
-          connected: Boolean(document.querySelector("#status.on"))
+          status: Boolean(document.querySelector(".connection-trigger")),
+          connected: Boolean(document.querySelector('.connection-trigger[data-connection="online"]'))
         })`)
         console.log("[desktop smoke]", JSON.stringify(state))
         app.exit(state.avatar && state.status ? 0 : 1)

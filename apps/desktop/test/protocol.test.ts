@@ -24,10 +24,11 @@ describe("desktop chat state", () => {
     const ack: ChatItem = { seq: 0, id: "signal-b", role: "me", text: "Hello", at: 6, images }
     let state = chatReducer(initialChatState, { type: "optimistic", clientId: "a", text: "Hello", at: 1 })
     state = chatReducer(state, { type: "optimistic", clientId: "b", text: "Hello", images, at: 2 })
+    const optimisticId = state.items[1]!.id
     state = chatReducer(state, { type: "user_message", item: ack, clientId: "b" })
     state = chatReducer(state, { type: "user_message", item: ack, clientId: "b" })
     expect(state.items.map(m => m.id)).toEqual(["pending:a", "signal-b"])
-    expect(state.items[1]).toEqual(ack)
+    expect(state.items[1]).toEqual({ ...ack, optimisticId })
     const otherWindow = chatReducer(initialChatState, { type: "user_message", item: ack, clientId: "b" })
     expect(otherWindow.items).toEqual([ack])
     // A fresh connection receives the durable row for the same owner signal.
@@ -55,6 +56,7 @@ describe("desktop chat state", () => {
     state = chatReducer(state, { type: "reply_end", text: "第二句。", at: 6 })
     state = chatReducer(state, { type: "run_state", status: "idle" })
     expect(state.items.map(m => m.text)).toEqual(["第一句。", "来信", "第二句。"])
+    expect(state.items.map(m => m.proactive)).toEqual([undefined, true, undefined])
     expect(new Set(state.items.map(m => m.id)).size).toBe(3)
     expect(state.runState).toBe("idle")
   })
@@ -92,12 +94,15 @@ describe("desktop chat state", () => {
   })
 
   it("decodes legacy replies and ignores malformed or unknown frames", () => {
+    const history = { type: "history", items: [item(5, "回复"), { ...item(6, "留言"), proactive: true }], reset: true, hasMore: false }
+    expect(parseServerFrame(JSON.stringify(history))).toEqual(history)
     const frame = parseServerFrame('{"type":"reply_end","text":"hi"}')
     expect(frame).toMatchObject({ type: "reply_end", text: "hi", at: expect.any(Number) })
     if (frame) expect(chatReducer(initialChatState, frame).runState).toBe("idle")
     expect(parseServerFrame('{"type":"motion","name":"jump"}')).toEqual({ type: "motion", name: "jump" })
     for (const invalid of [null, "oops", {}, { type: "run_state", status: "?" }, { type: "reply_delta", text: "旧版增量" },
       { type: "user_message", item: { ...item(7, "时间"), role: "me", at: 9e15 } },
+      { ...history, items: [{ ...item(7, "无效标记"), proactive: "true" }] },
       { type: "history", reset: true, hasMore: false, items: [{ ...item(7, "图"), images: [{ data: "", mimeType: "text/html" }] }] }]) {
       expect(parseServerFrame(invalid)).toBeNull()
     }

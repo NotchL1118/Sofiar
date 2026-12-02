@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react"
-import { ArrowUp, CornerDownLeft, ImagePlus, LoaderCircle, Square, X } from "lucide-react"
+import { useRef, useState } from "react"
+import { ArrowUp, ImagePlus, LoaderCircle, Square, X } from "lucide-react"
 import { imageUrl, MAX_IMAGES, prepareImage } from "./images"
 import type { ChatImage } from "./protocol"
 
@@ -59,13 +59,6 @@ export function Composer({ uploads, connected, active, say, stop, preview }: Com
       textarea.current?.focus()
     }
   }
-  useEffect(() => {
-    if (textarea.current) {
-      textarea.current.style.height = "auto"
-      textarea.current.style.height = Math.min(122, textarea.current.scrollHeight) + "px"
-    }
-  }, [draft])
-
   return <footer className="composer-area">
     <form className="composer" onSubmit={event => { event.preventDefault(); submit() }}>
       {uploads.attachments.length > 0 && <div className="attachment-strip">
@@ -76,7 +69,8 @@ export function Composer({ uploads, connected, active, say, stop, preview }: Com
           <button className="remove-attachment" type="button" aria-label={`移除附件 ${i + 1}`} onClick={() => uploads.remove(id)}><X size={12} /></button>
         </div>)}
       </div>}
-      <textarea ref={textarea} rows={1} aria-label="消息正文" placeholder="和 Sofia 说点什么…" value={draft}
+      <textarea ref={textarea} rows={1} aria-label="消息正文"
+        placeholder={connected ? "和 Sofia 说点什么…" : "未连接，消息暂时发不出去"} value={draft}
         onChange={e => setDraft(e.target.value)}
         onKeyDown={event => {
           if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) {
@@ -93,10 +87,11 @@ export function Composer({ uploads, connected, active, say, stop, preview }: Com
           uploads.addFiles(Array.from(e.target.files ?? []))
           e.target.value = ""
         }} />
-        <button type="button" className="icon-button attach-button" title="添加图片" aria-label="添加图片" onClick={() => picker.current?.click()}><ImagePlus size={19} /></button>
-        <span className="composer-hint"><CornerDownLeft size={12} /> 发送 <span>·</span> Shift + Enter 换行</span>
-        {active && <button type="button" title="停止回复" aria-label="停止回复" className="icon-button stop-button" onClick={stop} disabled={!connected}><Square size={15} fill="currentColor" /></button>}
-        <button className="send-button" type="submit" title={connected ? "发送消息" : "连接后可发送"} aria-label="发送消息" disabled={!canSend}><ArrowUp size={19} strokeWidth={2.1} /></button>
+        <button type="button" className="icon-button attach-button" title="添加图片" aria-label="添加图片" onClick={() => picker.current?.click()}><ImagePlus size={17} /></button>
+        <span className="composer-hint">Enter 发送 · Shift + Enter 换行</span>
+        {active
+          ? <button type="button" title="停止回复" aria-label="停止回复" className="send-button stop-button" onClick={stop} disabled={!connected}><Square size={13} fill="currentColor" /></button>
+          : <button className="send-button" type="submit" title={connected ? "发送消息" : "连接后可发送"} aria-label="发送消息" disabled={!canSend}><ArrowUp size={16} strokeWidth={2.2} /></button>}
       </div>
     </form>
   </footer>

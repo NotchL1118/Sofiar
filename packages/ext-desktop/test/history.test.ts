@@ -26,8 +26,8 @@ it.each([false, true])("同一条记录的气泡整组翻页，保留原顺序�
   timeline.append({ type: "toolResult", data: { toolName: "desktop_send", details: { text: "旧格式" } } })
 
   const notes = [
-    { seq: proactive.seq, id: proactive.id + "#0", at: 100, role: "her", text: "留言一" },
-    { seq: proactive.seq, id: proactive.id + "#1", at: 105, role: "her", text: "留言二" },
+    { seq: proactive.seq, id: proactive.id + "#0", at: 100, role: "her", text: "留言一", proactive: true },
+    { seq: proactive.seq, id: proactive.id + "#1", at: 105, role: "her", text: "留言二", proactive: true },
   ]
   const replies = ["第一条", code, "第三条"].map((text, index) => ({
     seq: reply.seq, id: reply.id + "#" + index, at: reply.at, role: "her", text,
