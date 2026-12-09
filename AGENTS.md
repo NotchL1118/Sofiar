@@ -30,6 +30,5 @@ SOFIA_HOME=~/.sofia-dev pnpm sofia start --terminal
 
 - `docs/architecture.md` is the design every package implements; when code and doc disagree, fix one of them in the same change.
 - Writing or changing an Extension: read `docs/extending.md` first.
-- Desktop client or its WebSocket protocol: `apps/desktop/README.md`.
-- Admin page or its HTTP API: `apps/admin-web/README.md`.
+- For the desktop client, settings, HTTP API or WebSocket protocols, read `apps/desktop/README.md`.
 - `pnpm test` and `pnpm typecheck` must both pass before a change is done.

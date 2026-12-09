@@ -16,7 +16,7 @@ import {
   X,
 } from "lucide-react"
 import type { PanelContext } from "@sofia/panel"
-import { Input, Select } from "@sofia/panel/react"
+import { Input, SegmentedControl, Select } from "@sofia/panel/react"
 import {
   TRACKS,
   buildTrajectory,
@@ -466,7 +466,7 @@ function StepInspector({ step, onClose }: { step: TrajectoryStep; onClose: () =>
               <>
                 <div className="trace-block">
                   <h3>参数</h3>
-                  <CodeBlock value={step.args} empty="未记录参数（recordPayloads 已关闭或无参数）" />
+                  <CodeBlock value={step.args} empty="未记录参数（可在 Trace 扩展设置中开启参数记录）" />
                 </div>
                 <div className="trace-block">
                   <h3>结果</h3>
@@ -540,7 +540,7 @@ function StepInspector({ step, onClose }: { step: TrajectoryStep; onClose: () =>
         {tab === "args" && (
           <div className="trace-block">
             <h3>工具调用参数</h3>
-            <CodeBlock value={step.args} empty="未记录参数" />
+            <CodeBlock value={step.args} empty="未记录参数（可在 Trace 扩展设置中开启参数记录）" />
           </div>
         )}
 
@@ -678,7 +678,7 @@ export default function Trace({ ctx }: { ctx: PanelContext }) {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState("")
 
-  const [durationMode, setDurationMode] = useState(true)
+  const [mode, setMode] = useState<"duration" | "order">("duration")
   const [showHooks, setShowHooks] = useState(false)
   const [showQueue, setShowQueue] = useState(false)
   const [query, setQuery] = useState("")
@@ -820,7 +820,7 @@ export default function Trace({ ctx }: { ctx: PanelContext }) {
       <div className="page-head">
         <div>
           <h1>Trace 轨迹</h1>
-          <p className="page-caption muted">按 Run 展开查看模型请求、思考过程、工具调用、Hook 与投递详情。</p>
+          <p className="page-caption muted">按每次运行展开查看模型请求、思考过程、工具调用与耗时明细。</p>
         </div>
         <div className="trace-head-actions">
           <button type="button" className="btn" disabled={runsLoading || loading} onClick={() => setRevision((n) => n + 1)}>
@@ -868,18 +868,13 @@ export default function Trace({ ctx }: { ctx: PanelContext }) {
         <div className="trace-main">
           <div className="trace-toolbar">
             <div className="trace-toggles">
-              <button
-                type="button"
-                className={`trace-toggle${durationMode ? " trace-active" : ""}`}
-                aria-pressed={durationMode}
-                onClick={() => {
-                  setDurationMode((v) => !v)
-                  if (selectedTrack) setSelection(null)
+              <SegmentedControl label="轨迹视图" value={mode}
+                options={[{ value: "duration", label: "按耗时" }, { value: "order", label: "按顺序" }]}
+                onChange={next => {
+                  setMode(next)
+                  if (next !== mode && selectedTrack) setSelection(null)
                 }}
-              >
-                <Clock size={13} />
-                时长
-              </button>
+              />
               <button
                 type="button"
                 className={`trace-toggle${showHooks ? " trace-active" : ""}`}
@@ -887,7 +882,7 @@ export default function Trace({ ctx }: { ctx: PanelContext }) {
                 onClick={() => setShowHooks((v) => !v)}
               >
                 <ListFilter size={13} />
-                Hook{trajectory?.hookCount ? ` (${trajectory.hookCount})` : ""}
+                显示 Hook{trajectory?.hookCount ? ` (${trajectory.hookCount})` : ""}
               </button>
               <button
                 type="button"
@@ -895,7 +890,7 @@ export default function Trace({ ctx }: { ctx: PanelContext }) {
                 aria-pressed={showQueue}
                 onClick={() => setShowQueue((v) => !v)}
               >
-                调度{trajectory?.queueCount ? ` (${trajectory.queueCount})` : ""}
+                显示调度事件{trajectory?.queueCount ? ` (${trajectory.queueCount})` : ""}
               </button>
               {selectedRun && (
                 <span className="trace-run-pill mono" title={selectedRun.id}>
@@ -935,7 +930,7 @@ export default function Trace({ ctx }: { ctx: PanelContext }) {
                 steps={visibleSteps}
                 trajectory={trajectory}
                 selection={selection}
-                durationMode={durationMode}
+                durationMode={mode === "duration"}
                 capped={rows?.length === traceRowLimit}
                 onSelectStep={(id) => selectStep(id, true)}
                 onSelectTrack={(track) => setSelection({ track })}

@@ -62,7 +62,7 @@ function timeDivider(at: number, previous: ChatItem | undefined, today: string) 
 
 const Bubble = memo(function Bubble({ item, preview }: { item: ChatItem; preview: (image: ChatImage) => void }) {
   return <article className={`message-row ${item.role}`} data-message={item.id} aria-label={item.role === "me" ? "我" : "Sofia"}>
-    {item.proactive && <span className="message-tag">留言</span>}
+    {item.proactive && <span className="message-tag" title="Sofia 主动发来的消息">主动留言</span>}
     <div className="message-bubble">
       {item.images?.length ? <div className="image-grid">{item.images.map((img, i) =>
         <button key={i} type="button" onClick={() => preview(img)} aria-label={`放大图片 ${i + 1}`}><img src={imageUrl(img)} alt={`聊天图片 ${i + 1}`} /></button>,

@@ -1,61 +1,101 @@
 # Sofia 桌面伴侣
 
-桌面窗口通过本机 WebSocket 连接 daemon 的 `@sofia/ext-desktop`，对应私聊 `desktop:direct:main`。多个窗口共享对话。离开后再打开，窗口会从 Timeline 取回期间收到的回复和留言。
+桌面窗口通过本机 WebSocket 连接 daemon 的 `@sofia/ext-desktop`，对应私聊 `desktop:direct:main`。多个窗口共享对话。离开后再打开，窗口会从时间线取回期间收到的回复和留言。
+
+## macOS 应用
+
+在 Mac 上用 Node.js 24 或更新版本运行过 `pnpm install` 后，从仓库根目录执行以下命令。脚本使用已安装的 Electron 和 pnpm 的本地缓存，离线打包桌面窗口、daemon 和官方 Panel。
+
+```sh
+pnpm --filter @sofia/desktop package
+```
+
+产物为 `apps/desktop/release/Sofia.app`，使用本机临时签名（ad hoc）。打包时会用临时数据目录执行 daemon 的 `check` 并校验签名。双击应用即可用 Electron 自带的 Node 运行内置 daemon，数据与配置从 `~/.sofia` 读取。手动验证时指定开发数据目录。
+
+```sh
+SOFIA_HOME=~/.sofia-dev apps/desktop/release/Sofia.app/Contents/MacOS/Electron
+```
 
 ## 启动与开发
 
-在仓库根目录运行，Node.js 版本须为 24 或更新。
+使用 Node.js 24 或更新版本，在仓库根目录安装依赖并启动热更新窗口。
 
 ```sh
 pnpm install
-pnpm --filter @sofia/desktop start       # 构建并启动 Electron
+pnpm dev                                 # Vite + Electron，默认数据目录 ~/.sofia-dev
+SOFIA_HOME=~/.sofia-dev pnpm --filter @sofia/desktop start  # 构建并启动开发实例
 pnpm --filter @sofia/desktop build       # 生成 apps/desktop/dist/
-pnpm --filter @sofia/desktop electron    # 打开已构建的窗口
+SOFIA_HOME=~/.sofia-dev pnpm --filter @sofia/desktop electron  # 打开已构建的窗口
 pnpm --filter @sofia/desktop typecheck
 pnpm --filter @sofia/desktop test
 ```
 
-聊天需要一个启用了桌面扩展的 daemon。手动测试使用独立的开发数据目录，例如 `SOFIA_HOME=~/.sofia-dev pnpm sofia start --terminal`。开发 daemon 与其他实例同时运行时，给各监听服务分配不同端口。指定桌面端口的例子如下。
+`pnpm dev` 在回环地址启动 Vite，再用实际监听地址打开 Electron。Electron 托管的开发 Daemon 自动允许该来源。可通过 `SOFIA_HOME` 指定其他开发数据目录。开发单个扩展页面时，在另一个终端运行 `pnpm --filter @sofia/ext-usage build:panel --watch`（替换为对应包名），构建完成后刷新窗口。首次克隆后运行 `pnpm build` 生成所有官方 Panel。
+
+打开应用时，启动器会为缺少配置的目录创建默认 `config.json`。如果该目录的 `daemon.lock` 指向存活进程，启动器会连接它。新建配置需要在「设置 → 模型」中选择主对话模型，然后可手动启动后台服务。可在「常规」启用自动启动。独立运行的开发 Daemon 如需允许 Vite 访问，可在启动时设置 `SOFIA_DESKTOP_DEV_ORIGIN` 为 Vite 打印的完整来源。
+
+聊天和管理接口共用桌面扩展配置的端口，默认 47822。`SOFIA_DESKTOP_URL` 可覆盖客户端连接地址。以下示例使用 47999 端口。
 
 ```sh
-SOFIA_DESKTOP_URL=ws://127.0.0.1:47999 pnpm --filter @sofia/desktop start
+SOFIA_HOME=~/.sofia-dev SOFIA_DESKTOP_URL=ws://127.0.0.1:47999 pnpm --filter @sofia/desktop start
 ```
 
-热更新开发分两个终端运行。将 Vite 打印的完整 HTTP 来源加入开发 daemon 的 `ext-desktop.allowedOrigins`。
-
-```sh
-pnpm --filter @sofia/desktop dev
-SOFIA_DESKTOP_DEV_URL=http://localhost:5173 pnpm --filter @sofia/desktop electron
-```
-
-窗口右上角可设置连接地址并立即重连。「恢复默认」使用页面的 `?url=` 或 `ws://127.0.0.1:47822`。Electron 将 `SOFIA_DESKTOP_URL` 作为初始地址传入窗口。连接地址、主题与舞台折叠偏好保存在 localStorage。首次打开窄于 600px 的窗口会收起舞台。macOS 关闭窗口后可以从 Dock 唤回，退出应用时保存窗口位置和大小。
+在 macOS 上，关闭窗口或从 Dock 选择「退出」会隐藏窗口和 Dock 图标，Sofia 仍在菜单栏运行。选择菜单栏的 **显示 Sofia** 或重新打开应用，即可恢复窗口和 Dock 图标。Sofia 在前台时按 ⌘Q，或选择菜单栏的 **退出 Sofia**，会退出应用并停止托管的 daemon。独立启动的 daemon 会继续运行。按 ⌘, 可打开设置。菜单栏显示后台服务的状态和模式，例如「后台服务：运行中（应用托管）」。「外部运行」表示已连接到独立启动的服务。服务停止时可选择 **启动后台服务**，运行时可选择 **重启后台服务**。托管模式还提供 **停止后台服务**。
 
 ## 聊天窗口
 
-右上角主题按钮依次切换跟随系统、浅色和暗色。macOS 的舞台侧栏透出窗口后的颜色，其他平台使用不透明的灰色背景。立绘贴齐侧栏底边，以表情和动作回应，说话时身后浮现杏色光晕。拖动舞台或正文的顶栏均可移动窗口。
+聊天窗口由立绘舞台与对话区组成。立绘贴齐舞台底边，以表情和动作回应，说话时身后浮现杏色光晕。拖动舞台或聊天顶栏可移动窗口。聊天顶栏显示「Sofia」，可收起或展开舞台，也可打开设置。使用自定义数据目录时顶栏显示 DEV 标记和目录名，悬停可查看完整路径。
 
-消息居中排成一列，Sofia 的灰色气泡靠左，自己的浅杏色气泡靠右。悬停可见发送时间，跨天或相隔超过五分钟时显示时段分隔。主动发来的气泡上方标有「留言」。思考时流末显示三个跳动的点，开始说话后顶栏显示「正在输入…」。首次连接、更换地址或手动重连时，连接图标显示黄点。断开后显示红点，自动重试期间保持红色，连上后圆点消失。点击消息区的「重新连接」可立即重试。
+舞台默认在左侧，宽 300px，可在「设置 → 外观」切换方向与主题。拖动舞台边缘或用 Tab 选中分隔线后按左右方向键，可在 220–520px 之间调整宽度。窄窗口默认收起舞台，手动展开时舞台浮于聊天区上方。
+
+尚未选择主对话模型时，点击「去配置模型」进入模型设置。服务停止时可点击「启动后台服务」或打开「服务设置」。配置文件有误时，「去检查配置」会打开「高级」设置。其他启动错误可点击「重试启动」。两种错误都可通过「查看错误详情」打开「常规」查看服务日志。连接已运行的服务时，意外断开会自动重试，也可在消息区手动重连。
+
+消息居中排成一列，Sofia 的灰色气泡靠左，自己的浅杏色气泡靠右。悬停可见发送时间，跨天或相隔超过五分钟时显示时段分隔。主动发来的气泡上方标有「主动留言」。思考时流末显示三个跳动的点，开始说话后顶栏显示「正在输入…」。
 
 在底部悬浮输入框中按 Enter 发送，Shift + Enter 换行。回复期间可点击停止按钮。可通过选择、粘贴或拖入添加最多 4 张图片。最长边超过 1600px 时会按比例缩放并以质量 0.85 编码为 WebP，必要时回退 JPEG。点击缩略图可放大，Esc 关闭预览。
+
+## 设置
+
+按 ⌘,、点击聊天顶栏的齿轮或选择菜单栏的 **设置…** 进入设置。点击「返回聊天」或按 Esc 返回之前的对话。
+
+| 分组 | 页面与操作 |
+| --- | --- |
+| 应用 | 「常规」显示服务模式、状态、PID、服务日志和数据目录，可启动、重启或停止托管服务。「外观」可设置主题、舞台方向及收起状态。 |
+| 配置 | 「供应商」「模型」「扩展」「密钥」「高级」共用一份草稿。桌面窗口通过本地启动器读取配置与密钥状态，服务停止时也可编辑和保存。服务运行时可选择「仅保存（重启生效）」或「保存并重启服务」。 |
+| 陪伴与数据 | 「运行概览」显示当前运行状态、扩展状态和实时事件，可选择「停止当前运行」或「立即压缩」。「时间线」提供「对话卡片视图」和「明细检查视图」，可搜索记录、按会话或类型筛选、加载更早记录及预览图片。 |
+
+「常规 → 后台服务」中的「服务日志」显示数据目录下 `daemon.log` 的最近 300 行，并跟随新日志。点击启动或重启、遇到配置或启动错误时会自动展开。显示「已锁定最新」时，新日志会自动滚入视野。向上滚动可暂停跟随，点击「滚到底部」可恢复。可拖动调整高度或复制当前内容。「清空视图」仅清除当前显示，日志文件会保留。托管服务在写出日志前退出时，这里也会显示启动错误。
+
+「供应商」可添加内置或自定义服务，并管理各自的 API Key。「模型」可选择主对话模型与扩展专用模型。「密钥」显示命名密钥在文件或环境变量中的设置状态，已有值不会回传。「高级」可编辑内核预算、压缩策略与原始配置 JSON。
+
+连接服务后，桌面窗口通过 `/api/panels` 发现已加载扩展提供的页面，按扩展加载顺序加入「陪伴与数据」。例如，人设设定可编辑与预览人设文件，Trace 轨迹可按 Room 和 Run 查看执行步骤、各阶段耗时与 Token 统计，用量统计可按时间范围查看请求数、费用、Token 和缓存命中率。开发其他 Panel 的方法见[扩展文档](../../docs/extending.md)。
 
 ## 文件布局
 
 | 路径 | 职责 |
 |---|---|
-| `main.cjs` | Electron 窗口、macOS 原生侧栏材质和红绿灯、位置保存、系统浏览器打开外链、隐藏窗口冒烟检查。渲染器启用沙箱与上下文隔离 |
+| `main.cjs`、`preload.cjs` | Electron 窗口、macOS 菜单栏、隐藏窗口冒烟检查，以及沙箱内的 `window.sofiaLauncher` 接口 |
+| `daemon-manager.cjs` | 读取本地配置和 PID 锁，管理子进程的启动、重启、退出与最近 200 行输出 |
+| `daemon-log.cjs` | 读取 `daemon.log` 的最近 300 行，跟踪追加和轮转，将新增日志送到服务日志 |
+| `local-host.cjs` | 调用 daemon 与桌面扩展的接口，供窗口离线管理配置、扩展和密钥 |
+| `asset-protocol.cjs` | 将 `sofia-asset://avatars/` 请求解析为数据目录内的形象文件 |
+| `scripts/package-mac.mjs` | 使用已安装的 Electron 打包并签名 macOS 应用 |
 | `index.html`、`vite.config.ts` | 严格 CSP 与相对资源路径，可直接用 `file://` 加载构建产物 |
 | `src/main.tsx`、`src/App.tsx`、`src/styles.css` | React 入口与平台样式、顶栏、主题配色、拖放遮罩和图片预览 |
 | `src/Stage.tsx`、`src/avatar/types.ts`、`src/avatar/placeholder.ts`、`src/avatar/sofia.png` | 挂载 `SofiaAvatar`，用当前手绘立绘呈现呼吸、表情、动作和说话光晕 |
-| `src/ChatStream.tsx`、`src/Composer.tsx` | 气泡、时段分隔、留言标签、历史翻页的滚动位置，以及输入、附件和停止控件 |
-| `src/ConnectionMenu.tsx`、`src/preferences.ts` | 连接地址设置、主题与舞台折叠偏好 |
+| `src/ChatStream.tsx`、`src/Composer.tsx` | 气泡、时段分隔、主动留言标签、历史翻页的滚动位置，以及输入、附件和停止控件 |
+| `src/preferences.ts` | 主题与舞台布局偏好 |
+| `src/config/`、`src/Overview.tsx`、`src/timeline/`、`src/PanelHost.tsx` | 共享配置草稿、运行概览、时间线与动态扩展页面 |
+| `src/useLauncher.ts`、`src/AppPreferences.tsx` | 启动器接口与应用偏好，通过独立的日志订阅更新服务日志 |
 | `src/useDesktop.ts`、`src/protocol.ts` | WebSocket 连接、自动重试、历史与实时消息解析、消息确认及回复状态 |
 | `src/markdown.tsx`、`src/images.ts` | 将 Markdown 转成 React 元素、安全外链、代码复制与图片处理 |
-| `assets/icon.png` | 深靛紫流星 S 图标，供 Electron 窗口、macOS Dock 和网页标签使用 |
+| `assets/icon.png` | 珊瑚橙底的 Sofia 头像，供 macOS 应用、Dock、Electron 窗口和网页标签使用 |
+| `assets/tray.png`、`assets/tray@2x.png` | macOS 菜单栏的彩色头像，普通屏和 Retina 屏分别使用 18 和 36 像素版本 |
 | `packages/ext-desktop/src/index.ts`、`history.ts` | daemon 中的桌面 Channel、形象工具、主动留言和只读历史投影 |
 
 ## WebSocket 协议
 
-每帧是包含 `type` 的 JSON 对象。服务仅绑定 `127.0.0.1`。默认接受 Electron 的 `file://` 和省略 Origin 的本机客户端。网页来源须在 `allowedOrigins` 中完整匹配。字符串 `null` 会被拒绝。
+聊天连接使用 `ws://127.0.0.1:47822/`，每帧是包含 `type` 的 JSON 对象。同一端口还提供事件 WebSocket `/api/events`、HTTP 管理接口和 Panel 资源。Host 须为带监听端口的 `127.0.0.1` 或 `localhost`。Origin 可省略，或为 Electron 的 `file://`、与 Host 匹配的 HTTP 来源、`allowedOrigins` 中完整列出的 HTTP(S) 来源或启动时指定的开发来源。
 
 ### 窗口发给 daemon
 
@@ -100,11 +140,37 @@ SOFIA_DESKTOP_DEV_URL=http://localhost:5173 pnpm --filter @sofia/desktop electro
 - 主动留言取自成功的 `desktop_send` 工具结果，按 `details.messages` 的数组顺序显示每条正文和时间。发起留言的 Run 可以关注其他 Room。
 - 内部心跳 Signal、Recall、系统补丁、Notice、压缩记录及其他工具结果不进入聊天。后台心跳选择静默时，窗口也不会显示「Sofia 看到了，这次没有回复」。
 
+## ext-desktop 管理接口
+
+| 方法与路径 | 请求或响应 |
+| --- | --- |
+| `GET /api/status` | `{ run, extensions }`。空闲时 run 为 null，活动 Run 带 `id` 和可选的 `focusRoom` 对象。扩展摘要只含名称和状态。 |
+| `GET /api/extensions` | `ExtensionInfo[]`，含 `name`、`status` 和可用的 `use`、`error`、`config`、`configSchema`。已停用的扩展也可提供配置定义。 |
+| `GET /api/catalog` | `builtinProviders` 列出内置服务及模型的上下文窗口、最大输出和推理能力。`supportedApis` 和 `officialExtensions` 为 Provider 与扩展选择器提供选项。 |
+| `GET /api/config`、`PUT /api/config` | 读取或写入完整 SofiaConfig。校验失败返回 HTTP 400 和 `{ error }`。 |
+| `GET /api/secrets`、`PUT /api/secrets` | GET 返回 `{ providers: Record<id, { inFile, env? }>, keys: [{ name, inFile, inEnv }] }`。PUT 接受 `{ providers?, renameProvider?, set?, remove? }`，分别管理供应商 API Key 与扩展命名密钥。 |
+| `POST /api/stop`、`POST /api/compact`、`POST /api/restart` | 中止当前 Run、请求 Compaction、请求重启 Daemon。成功响应为 `{ ok: true }`。 |
+| `GET /api/timeline` | 支持 `limit`、`room`、`runId`、`types`、`since`、`until` 和 `beforeSeq`。结果按 seq 升序。用已加载的最小 seq 作为排他游标读取更早条目。 |
+| `GET /api/timeline/<seq>/images/<index>` | 返回指定条目的图片二进制数据。图片块按出现顺序从 0 编号，空图片或无效图片仍占一个序号。条目或图片不存在、图片无效时返回 404。 |
+| `GET /api/timeline/meta` | `{ rooms, runs }`，runs 以 Run ID 为键，最多返回最近 500 个 Run，可含 Focus Room ID、开始及结束时间和状态。 |
+| `GET /api/panels` | 返回按 Extension 加载顺序排列的页面列表。每项含 `name`、`title`、`entry` 及可选的 `icon`、`css`。资源地址带入口文件的修改时间 `?v=<mtime>`，同目录存在 `index.css` 时返回其地址。 |
+| `/api/ext/<扩展名>/<路径>` | 转发给 Extension 在 `routes` 中为该 HTTP 方法和路径注册的 JSON 接口。未匹配到接口返回 404。 |
+| `GET /panels/<扩展名>/<文件>`、`HEAD /panels/<扩展名>/<文件>` | 提供 Panel 入口所在目录内的静态文件，文件缺失时返回 404。 |
+| `GET /api/ext/persona/file` | `ext-persona` 提供。读取扩展启动时配置的人设文件，返回 `{ file, exists, content }`。文件尚未创建时，`exists` 为 `false`，`content` 为空字符串。 |
+| `PUT /api/ext/persona/file` | `ext-persona` 提供。接受 `{ content: string }`，创建或更新同一文件，返回 `{ ok: true, file }`。 |
+| `GET /api/ext/trace/events` | `ext-trace` 提供。支持 `limit`、`runId`、`kinds`、`since`、`until`。返回按 seq 升序排列的事件行，含 `run_id`、`turn`、`ext`、`ms` 及已解析的 `data`。 |
+| `GET /api/ext/usage/report` | `ext-usage` 提供。支持 `range`（`today` / `7d` / `30d` / `all`）、`since`、`until`、`tzOffsetMin`。返回 `range`、`hasDb`、`summary`、`series`、`byModel`、`bySource`。 |
+| `WS /api/events` | 每帧一个 SofiaEvent，跳过 message_update 与 tool_execution_update。连接中断后页面自动重连。 |
+
+时间查询使用毫秒时间戳，`types` 和 `kinds` 使用逗号分隔。JSON 响应和 WebSocket 事件均省略图片的 base64，图片块保留 `type`、`mimeType`、空字符串 `data` 和原 base64 的字符数 `omitted`。Timeline 通过上面的二进制图片接口按需加载缩略图。Host 须为带监听端口的 `127.0.0.1` 或 `localhost`。Origin 可省略，携带时须为 `file://`、与 Host 匹配的 HTTP 来源、桌面扩展 `allowedOrigins` 中完整列出的 HTTP(S) 来源或启动时指定的开发来源。跨来源加载 Timeline 图片时使用 `crossOrigin="anonymous"` 发送 Origin。省略 Origin 的图片请求仅接受缺省、`same-origin` 或 `none` 的 `Sec-Fetch-Site`。页面通过 React 文本节点渲染外部数据，人设 Markdown 只生成受支持的 React 元素。
+
 ## 接入 Live2D
 
 实现 `src/avatar/types.ts` 的 `SofiaAvatar` 接口，在 `src/avatar/placeholder.ts` 导出该实例。可以在 `mount(container)` 中异步加载本地模型，挂载画布并填好 `expressions`、`motions`。挂载结束后窗口用这两组名称发送 hello。用 `setExpression` 和 `playMotion` 驱动模型，`setSpeaking` 接收 `run_state` 是否为 `speaking`，`unmount` 释放画布和模型资源。DevTools 中可用 `window.SofiaAvatar` 检查形象接口。
 
-构建后可用隐藏窗口检查页面和形象挂载。指定独立开发 daemon 的 `SOFIA_DESKTOP_URL` 还可验证连接，输出中 `connected` 表示实际握手情况。
+将本地模型放在 `<SOFIA_HOME>/avatars/` 下。例如，Electron 渲染器可通过 `sofia-asset://avatars/sofia/model.vrm` 读取 `avatars/sofia/model.vrm`。协议仅允许用 GET 或 HEAD 读取该目录内的文件。可选的 `resize(width, height)` 和 `setTheme(theme)` 在模型挂载后接收容器尺寸和当前配色，之后随尺寸或配色变化更新。`theme` 的取值为 `light` 或 `dark`。
+
+构建后可用隐藏窗口验证设置入口、形象挂载和启动器的停止状态。冒烟模式默认使用临时数据目录与临时 Electron 用户目录。
 
 ```sh
 SOFIA_DESKTOP_SMOKE=1 SOFIA_DESKTOP_SMOKE_MS=2500 pnpm --filter @sofia/desktop electron

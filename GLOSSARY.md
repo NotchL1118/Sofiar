@@ -26,6 +26,24 @@ _Avoid_: Chat, conversation, thread, session
 Sending the companion's reply text out to its Focus Room through that Room's Channel.
 _Avoid_: Send, dispatch, output
 
+## Embodiment
+
+**Avatar**:
+The companion's embodied presence on the Owner's screen, capable of physical expression and perceiving direct touch and gaze.
+_Avoid_: Mascot, desktop pet, character, model, portrait, 立绘, 看板娘
+
+**Stage**:
+The framed space inside the desktop window where the Avatar appears alongside the conversation.
+_Avoid_: Canvas, viewport, sidebar
+
+**Overlay**:
+The frameless desktop mode where the Avatar inhabits the Owner's screen directly outside the conversation window.
+_Avoid_: Floating window, widget, pet mode, 桌宠模式
+
+**Cue**:
+A physical direction from the companion to its Avatar—expressing emotion, posture, gesture, gaze, or proximity—performed either alongside speech or in silence.
+_Avoid_: Emote, animation, action tag, motion command
+
 ## Mind
 
 **Signal**:
@@ -83,5 +101,5 @@ The single plug-in unit of Sofia; Channels, persona, memory, compaction and tool
 _Avoid_: Plugin, module, addon
 
 **Panel**:
-A set of HTTP endpoints and an optional page that an Extension contributes to the admin workbench.
-_Avoid_: admin page, plugin page, widget
+An optional page and its backing routes that an Extension contributes to the desktop client.
+_Avoid_: admin page, workbench page, plugin page, widget

@@ -14,7 +14,7 @@ Sofia 是一个**长期运行的个人陪伴 Agent**：一个人格、一条永�
 1. **如无必要，勿增实体。** 每个概念都必须有不可替代的职责。
 2. **内核极简。** 内核只负责：Queue 与调度、Signal 渲染、Timeline 持久化、Agent Loop 封装、Compaction 的触发与记账、Hook 分发、按扩展收集投递。**内核没有任何"功能"**——人设、记忆、压缩策略、Channel、观测、管理界面全部是 Extension。
 3. **所有扩展都通过 Extension 接入。** Channel 只是"注册了 Channel 的 Extension"。
-4. **调用方定义接口形状。** 内核定义自己调用的 Hook、Channel 等接口，管理工作台的 Panel 契约由 `@sofia/panel` 定义。
+4. **调用方定义接口形状。** 内核定义自己调用的 Hook、Channel 等接口，桌面客户端的 Panel 契约由 `@sofia/panel` 定义。
 5. **稳定的放 Section，每次变的放 user 消息**（保护 prompt cache）。
 
 ---
@@ -52,7 +52,7 @@ Sofia 是一个**长期运行的个人陪伴 Agent**：一个人格、一条永�
 | Notice | 内核写入的旁白（Run 失败/中断） | 内核 |
 | Compaction | 用摘要替换最旧的工作上下文 | 触发/记账在内核，摘要策略在 Extension |
 | Trace | 可选的行为观测记录 | Extension |
-| Panel | Extension 提供给管理工作台的一组接口和可选的一个页面 | Extension 提供，工作台加载 |
+| Panel | Extension 为桌面客户端提供的可选页面及其接口 | Extension 提供，桌面设置加载 |
 | ModelRef | 按 provider 和模型 ID 指定模型，可选思考强度 | 配置 |
 
 **关键约束（ADR-0001）**：同一时刻至多一个 Run；所有 Room 共享同一 Timeline。
@@ -65,8 +65,7 @@ Sofia 是一个**长期运行的个人陪伴 Agent**：一个人格、一条永�
 
 - **daemon**：单个常驻 Node 进程（≥ 24，使用内置 `node:sqlite`；22 上仍为 experimental），包含内核与全部 Extension。
 - **单实例**：daemon 在 `SOFIA_HOME/daemon-lock.db` 持有独立的 SQLite 写锁，并发启动时只有一个进程能获取它。进程退出会释放写锁。`daemon.lock` 保留 PID 格式以兼容旧版本，启动时检查并接管已退出进程的残留 PID。
-- **Electron 客户端**：独立进程，瘦客户端，经本地 WebSocket 连接 `ext-desktop`。关掉客户端不影响 daemon。
-- **admin 页面**：浏览器打开 `ext-admin` 托管的本地页面（Electron 也可内嵌）。
+- **Electron 客户端**：独立进程，经 `ext-desktop` 的同一本地端口收发聊天消息、订阅事件、调用管理接口并加载 Panel 资源。见 [ADR-0012](adr/0012-unified-desktop-client.md)。
 
 `ext-desktop` 对 Electron 而言，就如 Telegram 服务器对 `ext-telegram`——**Channel 扩展本身就是适配层**，不再加中间层。
 
@@ -84,11 +83,9 @@ packages/
   ext-usage/        usage.db 的写入与聚合查询、用量统计 Panel
   ext-heartbeat/    定时/空闲产生 internal Signal
   ext-telegram/     Telegram Channel
-  ext-desktop/      Desktop Channel（含 WebSocket 服务端）
-  ext-admin/        管理 HTTP/WS 接口、Panel 路由、工作台与 Panel 静态文件
+  ext-desktop/      Desktop Channel、管理 HTTP 接口、事件 WebSocket、Panel 路由与静态文件
 apps/
-  desktop/          Electron + Live2D 客户端
-  admin-web/        工作台外壳、内置管理页面、Panel 导航与加载
+  desktop/          Electron 聊天窗口、设置、运行概览、Timeline 与扩展 Panel
 ```
 
 v1 沿用各包的公开入口，不拆独立 `sdk` 包。扩展作者从 `@sofia/core` 引用内核接口，从 `@sofia/panel` 引用 Panel 契约类型。
@@ -97,7 +94,7 @@ v1 沿用各包的公开入口，不拆独立 `sdk` 包。扩展作者从 `@sofi
 
 ```
 ~/.sofia/
-  config.json        配置（可由 admin 页面编辑）
+  config.json        配置（可在桌面设置中编辑）
   secrets.json       密钥（也可用同名环境变量）
   persona.md         人设（ext-persona）
   memory.md          记忆（ext-memory-md）
@@ -106,10 +103,14 @@ v1 沿用各包的公开入口，不拆独立 `sdk` 包。扩展作者从 `@sofi
   usage.db           LLM 用量与费用账本（ext-usage，独立于 Trace）
   daemon-lock.db     单实例写锁
   daemon.lock        正在运行的 daemon PID
+  daemon.log         服务运行日志
+  daemon.log.1       上一次轮转的日志
   ext/<name>/        各扩展私有数据目录（sofia.dataDir）
 ```
 
 配置与代码分离，升级应用不影响数据。
+
+`sofia start` 向 `daemon.log` 追加带本地时间的单行日志，记录服务启停、扩展状态和运行事件摘要。聊天正文、工具参数和返回值不进入事件摘要。写入文件和终端前会隐藏 URL 中的登录信息、认证头和常见凭证字段的值。每次追加前，若文件已达到 1 MiB（1,048,576 字节），便将它改名为 `daemon.log.1`，替换上一份备份。普通启动同时将日志写到标准错误。使用 `--terminal` 交互聊天时，仅警告和错误显示在终端，文件仍保留全部日志。
 
 **生产与测试分开**：`~/.sofia/` 是 Owner 的正式数据。Timeline 是她永久的经历，对她说过的每句话都会留在上下文里，并在 Compaction 时进入摘要与 memory.md——测试语句同样如此。因此手动测试、冒烟、实验一律使用独立的数据目录：
 
@@ -273,14 +274,14 @@ Focus Room：room 桶 → 该 Room；带目标的 internal → 目标 Room；`in
 - 仍失败则 Run 以 `error` 结束。
 - 已消费的 Signal **不重新入队**（避免重复回复）。
 - Timeline 追加 `notice`：「（你刚才因为 {原因} 没能回应 [{room.label}] 的消息）」。
-- 有 Focus Room 时调用 `channel.onRunError?.(room, error)`，由 Channel 决定如何告知（Telegram 回一句、desktop 显示错误态）。internal Run 失败只进 Trace。
+- 有 Focus Room 时调用 `channel.onRunError?.(room, error)`，由 Channel 决定如何告知（Telegram 回一句、desktop 显示错误态）。internal Run 失败可在服务日志和 Trace 中查看。
 - Extension hook 抛异常：记录事件、跳过该 handler，不影响 Run。
-- **错误上报原则**：只把"她以为成功、实际失败"的事告诉她。工具失败由工具结果自带；扩展/hook 错误只进 Trace；自动投递持续失败时写 notice「（你刚才发往 [{room.label}] 的消息没有发出去）」——当前 Run 还要进入下一个 Turn 则随之注入（下个 Turn 前可见），否则在 Run 结束时写入 Timeline，没有 Run 时直接写入；**不为此唤醒新 Run，也不为此催生额外的 Turn**（避免对已故障的 Channel 反复重发）。
+- **错误上报原则**：只把"她以为成功、实际失败"的事告诉她。工具失败由工具结果自带。扩展/hook 错误记入服务日志和 Trace。自动投递持续失败时写 notice「（你刚才发往 [{room.label}] 的消息没有发出去）」——当前 Run 还要进入下一个 Turn 则随之注入（下个 Turn 前可见），否则在 Run 结束时写入 Timeline，没有 Run 时直接写入。**不为此唤醒新 Run，也不为此催生额外的 Turn**（避免对已故障的 Channel 反复重发）。
 - **hook 超时**：所有被 await 的 hook 都有超时（默认 10s，`before_compact` / `compacted` 默认 120s，`kernel.hookTimeoutMs` 可配）；超时视为无返回值，记 `hook{error:"timeout"}`。防止一个卡住的扩展卡死唯一的 Run。
 
 ### 5.5 中止
 
-- 任何扩展可调用 `sofia.abortRun()`：desktop 客户端的停止按钮、Owner 在 Telegram 发送 `/stop`、admin 页面的停止按钮。
+- 任何扩展均可调用 `sofia.abortRun()`。桌面客户端的聊天窗口和桌面设置的「运行概览」都提供停止按钮，Owner 也可在 Telegram 发送 `/stop`。
 - 内核调用 `agent.abort()`：未执行的工具得到中止结果，最后的 assistant 消息 `stopReason: "aborted"`（重建时被过滤，§7.3）。
 - `runs.status = "aborted"`；Run 结束后写 notice：「（Owner 打断了你）」。已消费的 Signal 不重新入队；Run 期间 steer 残留同样丢弃（不走 §4.4 回队）。注意：已在 Turn 之间被 loop 取走注入的 steer Signal 已落盘在 Timeline 里，只是没得到回应——这是可接受的（Owner 喊了停），下个 Run 她能在上下文里看到它们。
 - 在工具执行期间中止时，之前那条正常 assistant 消息里可能留下没有结果的工具调用；pi-ai 在发送前会自动补 `No result provided` 结果，内核不额外处理。
@@ -386,7 +387,7 @@ Recall 渲染：
 - **无压缩扩展时的兜底**：没有扩展提供新摘要时，沿用 `previousSummary`，仅可丢弃已结束 Run 的历史，当前 Run 的请求和工具结果保留原文。
 - **摘要失败**：摘要扩展报错或超时后，后续扩展仍可提供摘要。若最终失败，内核发出 `compaction{ok:false,error}`，保留当前工作上下文，下次达到阈值时再尝试。溢出恢复只尝试一次压缩加重试，再失败则 Run 以 `error` 结束（走 §5.4）。
 - **写入**：追加 `compaction` 条目 → 触发 `compacted({ entries（被压缩掉的条目）, summary })`，内核 await 全部 handler（与扩展顺序无关）→ 调用所有 Section provider（`reason: "rebuild"`）追加一条**全量** `system` 检查点。因此 `compacted` 中更新的内容（如 memory.md）在 rebuild 时立即生效。
-- **主动触发**：`sofia.compact(reason?)` 设置一个"待压缩"标记。空闲时立即执行；有 Run 时在该 Run 结束后、下一个 Run 开始前执行。压缩执行期间视同占用"唯一思考流"，调度器等待其完成。主动触发不看阈值，但切点规则相同；`before_compact` 的 `reason` 为 `"manual"`（自动为 `"threshold"` / `"overflow"`）。用途：admin "立即压缩"按钮、夜间空闲时提前压缩等。
+- **主动触发**：`sofia.compact(reason?)` 设置一个"待压缩"标记。空闲时立即执行；有 Run 时在该 Run 结束后、下一个 Run 开始前执行。压缩执行期间视同占用"唯一思考流"，调度器等待其完成。主动触发不看阈值，但切点规则相同；`before_compact` 的 `reason` 为 `"manual"`（自动为 `"threshold"` / `"overflow"`）。桌面设置的「立即压缩」按钮调用此方法，扩展也可在夜间空闲时提前请求压缩。
 - **重建上下文** = 检查点 system → `<summary>` user → `firstKeptSeq` 之后、compaction 条目之前的非 system 条目 → compaction 之后的全部条目；其中 `stopReason` 为 `error` / `aborted` 的 assistant 条目一律剔除。
 - **error / aborted 条目**：`stopReason` 为 `error` / `aborted` 的 assistant 条目保留在 Timeline 中，但**不进入重建结果**（工作副本里不存在，token 估算自然不计入）。Run 进行中刚产生、尚在工作副本里的那一条，发送时由 pi-ai 的 `transformMessages` 自动跳过。
 
@@ -407,12 +408,12 @@ import { defineExtension } from "@sofia/core"
 
 export default defineExtension({
   name: "telegram",
-  configSchema: { /* JSON Schema，内核校验，admin 据此自动生成表单 */ },
+  configSchema: { /* JSON Schema，内核校验，桌面设置据此自动生成表单 */ },
   async setup(sofia) { /* 注册；连接等副作用放到 start 事件 */ },
 })
 ```
 
-`name` 是扩展的短名，用作工具前缀、`dataDir` 目录名和事件来源。要求：匹配 `/^[a-z][a-z0-9-]{0,23}$/`，全局唯一。加载时若与已加载扩展同名，视为配置错误：后者不加载，记 `ext_error` 并在 admin 中显示。
+`name` 是扩展的短名，用作工具前缀、`dataDir` 目录名和事件来源。要求：匹配 `/^[a-z][a-z0-9-]{0,23}$/`，全局唯一。加载时若与已加载扩展同名，视为配置错误：后者不加载，记 `ext_error` 并在桌面设置中显示。
 
 ### 8.2 SofiaAPI
 
@@ -444,7 +445,7 @@ interface SofiaAPI<Config = unknown> {
   abortRun(reason?: string): void           // 中止当前 Run；无 Run 时无操作
   compact(reason?: string): void            // 请求压缩：空闲时立即执行，否则在当前 Run 结束后执行
 
-  readonly host: {                           // 供 admin 等使用的进程内管理接口
+  readonly host: {                           // 供 ext-desktop 等扩展使用的进程内管理接口
     extensions(): ExtensionInfo[]            // 名称、状态、schema、配置
     contributions<K extends keyof Contributions>(kind: K): { ext: string; value: Contributions[K] }[]
     readConfig(): SofiaConfig
@@ -464,7 +465,7 @@ interface ChannelDef {                                  // Channel id = 扩展�
 
 扩展在 `setup` 阶段投递，同一扩展对同一 kind 的最后一次投递生效。所有扩展完成 `setup` 后，内核在 system 状态对齐与 `start` hook 之前封存投递。此后调用 `contribute` 会触发 `ext_error`，已收集的值保持不变。
 
-内核按每条扩展加载记录保存投递，值的校验交给读取方。`host.contributions(kind)` 只返回状态为 `loaded` 的记录，按配置顺序排列，再接 Daemon 追加的 `extraExtensions`。重启会重新收集。未启用管理工作台时，扩展仍可正常投递并独立运行。
+内核按每条扩展加载记录保存投递，值的校验交给读取方。`host.contributions(kind)` 只返回状态为 `loaded` 的记录，按配置顺序排列，再接 Daemon 追加的 `extraExtensions`。重启会重新收集。未启用 `ext-desktop` 时，其他扩展仍可正常投递并独立运行。
 
 ### 8.3 Hook 清单
 
@@ -503,6 +504,8 @@ pi-agent-core 的原始事件（`agent_start` `turn_start` `turn_end` `message_s
 
 ### 9.1 `config.json`
 
+桌面客户端初始化时，如果数据目录中缺少 `config.json`，`@sofia/daemon` 会创建默认配置，不预选主对话模型。保存配置时可以省略顶层 `model`，但会校验已填写的所有模型引用（`ModelRef`），包括主模型和已启用扩展中的引用。启动 Daemon 或运行 `sofia check` 时必须配置顶层 `model`。下例已选好主对话模型。
+
 ```json
 {
   "providers": {
@@ -529,7 +532,6 @@ pi-agent-core 的原始事件（`agent_start` `turn_start` `turn_end` `message_s
     { "use": "@sofia/ext-desktop",  "config": { "port": 47822 } },
     { "use": "@sofia/ext-heartbeat", "config": { "idleHours": 6, "cron": ["0 9 * * *"] } },
     { "use": "@sofia/ext-trace" },
-    { "use": "@sofia/ext-admin", "config": { "port": 47820 } },
     { "use": "./my-local-ext.ts", "enabled": false }
   ]
 }
@@ -564,7 +566,7 @@ pi-agent-core 的原始事件（`agent_start` `turn_start` `turn_end` `message_s
 - 配置 `file`（默认 `persona.md`，相对数据目录）指定人设文件；准备多份人设（如 `personas/a.md`、`personas/b.md`）时改这一项即可切换，重启生效。直接改文件内容则在下一个 Run 生效。
 - ext-persona 通过 Panel 提供「人设设定」页面和 `GET /api/ext/persona/file`、`PUT /api/ext/persona/file`。页面与 Section 使用同一份启动配置。接口只允许读写数据目录内的人设文件，拒绝指向密钥文件及其临时文件的路径，保存时原子替换文件。
 - 切换的只是 `persona` Section：Timeline 与 memory.md 不变（ADR-0001，一个人格一条 Timeline），她仍记得用旧人设说过的话。想要一个全新的人，应换一个数据目录（§2.3）。
-- 文件不存在或为空时不注册内容（Section 移除），记一条 warn。
+- 扩展启动时，若指定的人设文件不存在，会用标准 `persona.md` 模板创建。已有文件即使被清空，重启时也会保留原样。读取 Section 时若文件为空或已被删除，会移除该 Section 并记录一次警告。
 
 ### 10.2 ext-memory-md（ADR-0006）
 
@@ -614,7 +616,7 @@ pi-agent-core 的原始事件（`agent_start` `turn_start` `turn_end` `message_s
 - 最近一次 `hello` 决定形象工具 `desktop_expression`、`desktop_motion` 的可选名称。最后一个连接断开时撤销形象工具和对应的 Section 提示，留言工具和基础说明持续有效。
 - `hello` 先返回历史首屏，再返回当前状态。`history` 仅响应请求方。扩展只读打开 `timeline.db`，倒序扫描，按 seq 正序返回桌面 room Signal（文字和图片）、按相同分隔规则拆开的有效 assistant 正文，以及成功的 `desktop_send` 工具结果中 `details.messages` 的各条留言。同一条 Timeline 记录的气泡共用 seq、各有稳定的 id，分页边界处整组返回，窗口按 id 去重。内部 Signal、思考、Silence Token、失败或中止的回复均不展示。
 - 所有窗口同步 Owner 消息、完整气泡与桌面 Run 状态。`thinking` 表示思考或工具执行，`speaking` 显示输入提示。Run 结束时等已排队的气泡发完再广播 `idle`。`stop` 清空待发气泡并中止 Run，新的 `say` 保留待发气泡。只有成功消费 Owner 的消息且整轮没有发言才附带静默提示，内部心跳可以安静结束。
-- 服务只监听 `127.0.0.1`。默认接受 Electron 的 `file://` 和省略 Origin 的本机客户端。HTTP(S) 网页需列入 `allowedOrigins`，拒绝 `null` 来源。
+- 服务监听 `127.0.0.1:<port>`（默认 47822）。聊天 WebSocket 使用 `/`，事件 WebSocket 使用 `/api/events`。两者和 HTTP 共用 Host、Origin 校验规则（§10.8）。
 - Electron 使用沙箱渲染器，通过 Vite 加载 React、TypeScript 与 Tailwind CSS v4 客户端。聊天窗口支持主题、图片、Markdown 和历史翻页。舞台经 `src/avatar/` 的类型接口驱动 Sofia 的手绘立绘，后续 Live2D 实现沿用该接口和现有协议。详见[桌面客户端说明](../apps/desktop/README.md)。
 
 ### 10.6 ext-heartbeat
@@ -654,20 +656,20 @@ ext-trace 的 Panel 提供 `GET /api/ext/trace/events`，从 `trace.db` 按 Run�
 
 时间轨默认按耗时绘制，右侧按轨道汇总已计时步骤的耗时和次数，突出累计耗时最长的轨道。占比用轨道累计耗时除以 Run 总耗时。并行或嵌套执行的步骤分别计时，占比之和可能超过 100%。搜索步骤、折叠 Hook 或调度细节时保留所选 Run 的汇总。
 
-### 10.8 ext-admin 与 apps/admin-web
+### 10.8 ext-desktop 的管理接口与 Panel
 
-- ext-admin 监听 `127.0.0.1:<port>`（默认 47820），通过 HTTP 和 WebSocket 提供本地管理接口。管理页使用 Vite、React 19、TypeScript、Tailwind CSS、Radix UI 与 Lucide，根目录运行 `pnpm build` 会构建工作台与官方 Panel，工作台产物在 `apps/admin-web/dist/`。
-- 扩展通过 `@sofia/admin-web/package.json` 定位静态资源，优先托管包内的 `dist/`。也可用 `staticDir` 指定静态目录。包根目录保留 Vite 的源码入口。开发时 Vite 将 `/api` 的 HTTP、WebSocket 请求以及 `/panels` 的静态资源请求代理到开发数据目录的 Daemon。
-- ext-admin 在 `start` 时读取 `sofia.host.contributions("panel")` 并校验声明。路由在本次 Daemon 运行期间固定，请求在 `/api/ext/<扩展名>` 前缀下按方法与路径精确匹配。页面构建产物缺失时仅记一次警告，路由仍然可用。
+- 管理接口位于桌面端口的 `/api/`，Panel 静态资源位于 `/panels/`。普通 HTTP 请求访问其他路径（包括 `/`）会收到 404。
+- ext-desktop 在 `start` 时读取 `sofia.host.contributions("panel")` 并校验声明。路由在本次 Daemon 运行期间固定，请求在 `/api/ext/<扩展名>` 前缀下按方法与路径精确匹配。页面构建产物缺失时仅记一次警告，路由仍然可用。
 - `GET /api/panels` 按加载顺序列出当前入口文件存在的页面。每次请求都会检查产物，入口和可选的同目录 `index.css` 使用入口修改时间作为版本号。`/panels/<扩展名>/` 只托管入口目录内的静态文件，入口目录须避开 `sofia.home` 本身及其祖先。
-- admin-web 在启动和 WebSocket 重连后读取页面列表，将 Panel 追加到内置导航之后。打开 `#/p/<扩展名>` 时，外壳加载样式与 ES 模块并调用 `mount(el, ctx)`，离开时调用卸载函数并移除样式。`ctx` 提供本扩展的 HTTP 接口、工作台事件流、连接状态与提示消息。
-- 概览使用 `/api/status` 和 `/api/events` 展示当前 Run、Focus Room、扩展状态和实时事件。顶栏通过 `/api/stop`、`/api/compact`、`/api/restart` 控制 Daemon。
-- Timeline 使用 `/api/timeline` 和 `/api/timeline/meta`。Run 卡片关联 Signal、Recall、Turn 与工具结果，列表视图可检查单条记录。按 Room 筛选，通过 `beforeSeq` 查询更早记录。Run 的起止时间与状态来自元数据。
-- 独立的「扩展管理」页按配置顺序展示 Hook、Section 的执行顺序，右侧显示所选扩展的运行状态、错误和配置定义驱动的表单。此页与「配置中心」共用 config.json 草稿、校验和保存栏。
-- 「配置中心」默认打开「供应商设置」，每个供应商直接管理自身的 API Key，删除供应商时一并移除其存储密钥。「模型设置」编辑 `config.model`，并结合 `/api/extensions` 与 `/api/catalog` 的 `xSofia: "model-ref"` 字段展示扩展模型分配。省略扩展的模型字段即跟随主对话模型。「密钥管理」仅管理扩展命名密钥（如 `TELEGRAM_BOT_TOKEN`），其余页签管理内核与压缩预算和原始 JSON。
-- 供应商密钥与扩展密钥均通过 `/api/secrets` 独立写入，读取时只返回文件及环境变量中的设置状态。配置和密钥在 Daemon 重启后生效。监督进程负责重新拉起子进程。
-- 「人设设定」由 ext-persona 提供，工作台在 `#/p/persona` 加载该 Panel（§10.1）。切页后返回，页面会恢复当前标签页暂存的草稿。若磁盘内容已变化，用户可载入新版或保留草稿。
-- 后端校验本地 Host 和同源 Origin，响应省略图片数据。前端将 Timeline、事件、人设与配置中的文本作为 React 文本节点显示。请求与响应格式见[管理工作台接口文档](../apps/admin-web/README.md)。
+- 桌面设置在事件 WebSocket 连接后读取页面列表，将 Panel 加入「陪伴与数据」。打开扩展页面时，客户端从桌面服务加载样式与 ES 模块并调用 `mount(el, ctx)`，离开时调用卸载函数并移除样式。`ctx` 提供本扩展的 HTTP 接口、桌面客户端订阅的事件流、连接状态与提示消息。
+- 概览使用 `/api/status` 和 `/api/events` 展示当前 Run、Focus Room、扩展状态和实时事件。「停止当前 Run」与「立即压缩」分别调用 `/api/stop`、`/api/compact`。服务启停、重启与自动启动偏好位于「常规」。
+- Timeline 使用 `/api/timeline` 和 `/api/timeline/meta`。Run 卡片关联 Signal、Recall、Turn 与工具结果，列表视图可检查单条记录。按 Room 筛选，通过 `beforeSeq` 查询更早记录。Run 的起止时间与状态来自元数据。卡片与列表详情中的缩略图通过 `GET /api/timeline/<seq>/images/<index>` 按需加载，点击可预览原图。图片序号按所属条目内图片块的顺序从 0 计数。
+- 「扩展」页按配置顺序展示 Hook、Section 的执行顺序，右侧显示所选扩展的运行状态、错误和配置定义驱动的表单。五个配置页共用 config.json 草稿、校验和保存栏。
+- 「供应商」页可管理各供应商及其 API Key，删除供应商时一并移除其存储密钥。「模型」编辑 `config.model`，并结合 `/api/extensions` 与 `/api/catalog` 的 `xSofia: "model-ref"` 字段展示扩展模型分配。省略扩展的模型字段即跟随主对话模型。「密钥」管理扩展命名密钥。「高级」可编辑内核与压缩预算和原始 JSON。
+- Electron 通过启动器 IPC 读写本地配置和密钥，服务停止时也可保存。密钥读取只返回文件及环境变量中的设置状态。浏览器开发模式使用同一桌面端口的 HTTP 接口。已保存的配置和密钥在下次启动服务时生效。
+- 「人设设定」由 ext-persona 提供，桌面设置在「陪伴与数据」中加载该 Panel（§10.1）。切页后返回，页面会恢复当前标签页暂存的草稿。若磁盘内容已变化，用户可载入新版或保留草稿。
+- Host 只接受带监听端口的 `127.0.0.1` 或 `localhost`。请求可省略 Origin，携带时须为 `file://`、与 Host 匹配的 HTTP 来源、`allowedOrigins` 中完整列出的 HTTP(S) 来源或开发启动器显式传入的 Vite 来源。管理接口和 Panel 资源支持这些来源的 CORS 预检。
+- 管理接口的 JSON 响应和事件 WebSocket 省略图片的 base64，保留空字符串 `data`，用 `omitted` 记录省略的字符数。二进制图片请求省略 Origin 时，`Sec-Fetch-Site` 须省略或为 `same-origin`、`none`。前端将 Timeline、事件、人设与配置中的文本作为 React 文本节点显示。请求与响应格式见[桌面管理接口文档](../apps/desktop/README.md#ext-desktop-管理接口)。
 
 ### 10.9 ext-usage
 
@@ -711,7 +713,7 @@ ext-usage 的 Panel 通过 `GET /api/ext/usage/report` 调用 `queryUsage()`。�
 3. `ext-telegram`。
 4. `ext-trace`、`ext-heartbeat`。
 5. `ext-desktop` + `apps/desktop`（Live2D）。
-6. `ext-admin` + `apps/admin-web`（配置表单、扩展管理、Panel 加载）。
+6. 在桌面端口提供配置、扩展管理、事件流和 Panel。
 
 ---
 

@@ -98,14 +98,13 @@ footer{color:var(--muted);font-size:13px}
   <h2>系统拓扑 <span class="ref">§2</span></h2>
   <div class="topo">
     <div class="outside">
-      <div class="box">Electron 客户端<small>Live2D 瘦客户端，本地 WebSocket</small></div>
+      <div class="box">Electron 客户端<small>桌面聊天、管理接口与 Panel 共用本地端口</small></div>
       <div class="box">Telegram<small>Bot API 长轮询</small></div>
-      <div class="box">浏览器 admin 页<small>127.0.0.1，配置表单、泳道图</small></div>
     </div>
     <div class="daemon">
       <span class="tag">sofia daemon · 单进程 · Node ≥ 24 · SQLite 单实例锁</span>
       <div class="row">
-        <span class="chip">ext-desktop</span><span class="chip">ext-telegram</span><span class="chip">ext-admin</span>
+        <span class="chip">ext-desktop</span><span class="chip">ext-telegram</span><span class="chip">ext-usage</span>
         <span class="chip">ext-persona</span><span class="chip">ext-memory-md</span><span class="chip">ext-compaction</span>
         <span class="chip">ext-heartbeat</span><span class="chip">ext-trace</span>
       </div>
@@ -284,7 +283,7 @@ sofia.registerSection(name, ({ reason: "run" | "rebuild" }) => string | null)
 sofia.signal({...})                 sofia.complete(context, { model })
 sofia.timeline.query({...})         sofia.currentRun()
 sofia.abortRun()                    sofia.compact()
-sofia.host.{ extensions, readConfig, writeConfig, restart }          // 给 ext-admin</pre>
+sofia.host.{ extensions, readConfig, writeConfig, restart }          // 给 ext-desktop</pre>
 </section>
 
 <section>
@@ -322,10 +321,10 @@ sofia.host.{ extensions, readConfig, writeConfig, restart }          // 给 ext-
       <tr><td><code>ext-memory-md</code></td><td><code>memory</code> Section（rebuild 时刷新）；在 <code>compacted</code> 时用配置的模型对 memory.md 做增量编辑</td></tr>
       <tr><td><code>ext-compaction</code></td><td><code>before_compact</code> 返回“交接简报”：近期按 Room 的事、未完成的约定、Owner 的状态与情绪、各 Room 关键人物近况</td></tr>
       <tr><td><code>ext-telegram</code></td><td>私聊 / 群 Room；isOwner 按 user id；<code>telegram_send</code>；<code>/stop</code> 中止</td></tr>
-      <tr><td><code>ext-desktop</code></td><td>WebSocket 服务端，Room <code>desktop:direct:main</code>；客户端连上后注册 <code>desktop_expression</code> / <code>desktop_motion</code></td></tr>
+      <tr><td><code>ext-desktop</code></td><td>桌面聊天（Room <code>desktop:direct:main</code>）、事件流、管理接口和 Panel 共用本地端口，形象工具按客户端能力注册</td></tr>
       <tr><td><code>ext-heartbeat</code></td><td>cron 或空闲 N 小时产生内部 Signal，默认目标为 Owner 最近活跃的私聊 Room</td></tr>
       <tr><td><code>ext-trace</code></td><td>订阅事件流写入 trace.db，默认不存完整 payload</td></tr>
-      <tr><td><code>ext-admin</code></td><td>本地 HTTP/WS：扩展管理、按 configSchema 生成配置表单、重启、停止 Run、立即压缩、泳道图</td></tr>
+      <tr><td><code>ext-usage</code></td><td>汇总模型请求的 Token 和费用，提供用量统计 Panel</td></tr>
     </tbody>
   </table></div>
 </section>
@@ -361,16 +360,16 @@ sofia.host.{ extensions, readConfig, writeConfig, restart }          // 给 ext-
   core/  daemon/
   ext-persona/  ext-memory-md/  ext-compaction/
   ext-telegram/ ext-desktop/    ext-heartbeat/
-  ext-trace/    ext-admin/
+  ext-trace/    ext-usage/
 apps/
-  desktop/      admin-web/</pre>
+  desktop/</pre>
     <ol style="margin:0;padding-left:20px">
       <li>core + 假 Channel + daemon，终端跑通单人格多 Room</li>
       <li>ext-persona、ext-compaction、ext-memory-md</li>
       <li>ext-telegram</li>
       <li>ext-trace、ext-heartbeat</li>
       <li>ext-desktop + apps/desktop（Live2D）</li>
-      <li>ext-admin + apps/admin-web</li>
+      <li>在桌面端口提供配置、扩展管理、事件流和 Panel</li>
     </ol>
   </div>
 </section>

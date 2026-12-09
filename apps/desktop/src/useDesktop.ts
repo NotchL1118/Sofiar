@@ -2,11 +2,11 @@ import { useCallback, useEffect, useReducer, useRef, useState } from "react"
 import { avatar } from "./avatar/placeholder"
 import { chatReducer, initialChatState, parseServerFrame, type ChatImage } from "./protocol"
 
-export type Connection = "connecting" | "offline" | "online"
+export type Connection = "idle" | "connecting" | "offline" | "online"
 
-export function useDesktop(url: string, avatarReady: boolean) {
+export function useDesktop(url: string, enabled: boolean) {
   const [chat, dispatch] = useReducer(chatReducer, initialChatState)
-  const [connection, setConnection] = useState<Connection>("connecting")
+  const [connection, setConnection] = useState<Connection>("idle")
   const [attempt, retry] = useReducer((n: number) => n + 1, 0)
   const socket = useRef<WebSocket | null>(null)
   const pageInFlight = useRef(false)
@@ -22,8 +22,6 @@ export function useDesktop(url: string, avatarReady: boolean) {
   }, [url])
 
   useEffect(() => {
-    if (!avatarReady) return
-    setConnection("connecting")
     let disposed = false
     let timer: ReturnType<typeof setTimeout>
     let delay = 1000
@@ -37,7 +35,7 @@ export function useDesktop(url: string, avatarReady: boolean) {
         ws = new WebSocket(url)
       } catch {
         setConnection("offline")
-        dispatch({ type: "localError", message: "连接地址无效，请在连接设置中修改。" })
+        dispatch({ type: "localError", message: "桌面服务的连接地址无效。" })
         return
       }
       socket.current = ws
@@ -80,6 +78,11 @@ export function useDesktop(url: string, avatarReady: boolean) {
     }
     finishPage()
     dispatch({ type: "disconnect" })
+    if (!enabled) {
+      setConnection("idle")
+      return
+    }
+    setConnection("connecting")
     connect()
     return () => {
       disposed = true
@@ -87,7 +90,7 @@ export function useDesktop(url: string, avatarReady: boolean) {
       socket.current?.close()
       socket.current = null
     }
-  }, [url, avatarReady, attempt])
+  }, [url, enabled, attempt])
 
   useEffect(() => {
     if (!chat.silenced) return

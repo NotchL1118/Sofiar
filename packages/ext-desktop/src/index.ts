@@ -1,22 +1,28 @@
 /**
- * ext-desktop：Desktop Channel（docs/architecture.md §10.5）。
- * 本扩展就是适配层：对桌面客户端而言，它相当于 Telegram 服务器之于 ext-telegram。
- * 协议见 apps/desktop/README.md。
+ * ext-desktop：桌面聊天、管理接口与 Panel 共用一个本地端口（docs/architecture.md §10.5、§10.8）。
  */
 import { randomUUID } from "node:crypto"
-import type { IncomingMessage } from "node:http"
-import { defineExtension, type Signal } from "@sofia/core"
+import { createServer, type IncomingMessage } from "node:http"
+import type { AddressInfo } from "node:net"
+import { defineExtension, type RunInfo, type Signal } from "@sofia/core"
 import { type WebSocket, WebSocketServer } from "ws"
 import { readHistory, ROOM, type DesktopChatItem } from "./history.ts"
+import { isTrustedRequest, withoutImages } from "./http.ts"
 import { createBubbleQueue, defaultPacing, type DesktopPacing, type SentBubble } from "./pacing.ts"
+import { Panels } from "./panels.ts"
+import { createHttpHandler } from "./routes.ts"
 import { createStreamSplitter, splitMessages } from "./split.ts"
 
 export { ROOM }
+export { getCatalog } from "./catalog.ts"
+export { listSecrets, updateSecrets } from "./home-files.ts"
+
+const STREAM_SKIPPED = new Set(["message_update", "tool_execution_update"])
 
 export interface DesktopConfig {
   /** 默认 47822 */
   port?: number
-  /** 额外允许的网页来源（如开发服务器 http://localhost:5173）。非网页客户端（Electron file://、本地脚本）始终允许 */
+  /** 除 file:// 和本机同源请求外允许的网页来源，如开发服务器 http://localhost:5173 */
   allowedOrigins?: string[]
   /** 单张图片 base64 的上限（字符数），默认约 8MB */
   maxImageChars?: number
@@ -53,7 +59,7 @@ export default defineExtension<DesktopConfig>({
   configSchema: {
     type: "object",
     properties: {
-      port: { type: "number", description: "WebSocket 端口，默认 47822" },
+      port: { type: "number", description: "桌面 HTTP 和 WebSocket 端口，默认 47822" },
       allowedOrigins: { type: "array", items: { type: "string" }, description: "额外允许连接的网页来源" },
       maxImageChars: { type: "number" },
       pacing: {
@@ -71,8 +77,10 @@ export default defineExtension<DesktopConfig>({
     const config = sofia.config ?? {}
     const port = config.port ?? 47822
     const maxImage = config.maxImageChars ?? 11_000_000
-    const clients = new Set<WebSocket>()
-    let server: WebSocketServer | undefined
+    const server = createServer()
+    const chat = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 * 1024 })
+    const events = new WebSocketServer({ noServer: true })
+    const clients = chat.clients
 
     const broadcast = (message: object) => {
       const data = JSON.stringify(message)
@@ -320,7 +328,7 @@ export default defineExtension<DesktopConfig>({
           const content: Signal["content"] = []
           if (text) content.push({ type: "text", text })
           for (const image of images) content.push({ type: "image", ...image })
-          // sender 恒为 Owner：能连上本机这个端口的就是 Owner（见 verifyClient）
+          // sender 恒为 Owner，握手时已检查本机 Host 与 Origin。
           sofia.signal({ id, at, source: { kind: "room", room: ROOM, sender: { id: "owner", name: "Owner", isOwner: true } }, priority: "high", content })
           return
         }
@@ -335,53 +343,72 @@ export default defineExtension<DesktopConfig>({
       }
     }
 
-    /** Electron 自带页面使用 file://；浏览器的不透明来源会发送字符串 "null"。 */
-    const originAllowed = (req: IncomingMessage) => {
-      const origin = req.headers.origin
-      if (origin === undefined || origin === "file://") return true
-      return /^https?:\/\//i.test(origin) && (config.allowedOrigins ?? []).includes(origin)
-    }
+    let lastStartedRun: RunInfo | undefined
+    const unsubscribeEvents = sofia.events.subscribe((event) => {
+      if (event.type === "run_start") lastStartedRun = event.run
+      if (!events.clients.size || STREAM_SKIPPED.has(event.type)) return
+      const data = JSON.stringify(event, withoutImages)
+      for (const ws of events.clients) if (ws.readyState === ws.OPEN) ws.send(data)
+    })
+
+    const allowedOrigins = [...(config.allowedOrigins ?? [])]
+    if (process.env.SOFIA_DESKTOP_DEV_ORIGIN) allowedOrigins.push(process.env.SOFIA_DESKTOP_DEV_ORIGIN)
+    const trusted = (req: IncomingMessage) => isTrustedRequest(req, allowedOrigins)
+    server.on("upgrade", (req, socket, head) => {
+      const path = URL.parse(req.url ?? "/", "http://localhost")?.pathname
+      const wss = path === "/" ? chat : path === "/api/events" ? events : undefined
+      if (!wss || !trusted(req)) return socket.destroy()
+      wss.handleUpgrade(req, socket, head, (ws) => {
+        ws.on("error", () => {})
+        wss.emit("connection", ws, req)
+      })
+    })
+    chat.on("connection", (ws) => {
+      ws.on("message", (data, isBinary) => {
+        if (isBinary) return
+        try {
+          onMessage(ws, data.toString())
+        } catch (e) {
+          sofia.log.error(`desktop message failed: ${e instanceof Error ? e.message : String(e)}`)
+          ws.send(JSON.stringify({ type: "error", message: "处理桌面消息失败" }))
+        }
+      })
+      ws.on("close", () => {
+        if (clients.size === 0) {
+          queue.offline()
+          clearCapabilities()
+        }
+      })
+    })
 
     sofia.on("start", async () => {
-      const wss = new WebSocketServer({ host: "127.0.0.1", port, maxPayload: 64 * 1024 * 1024, verifyClient: ({ req }: { req: IncomingMessage }) => originAllowed(req) })
+      const panels = new Panels(sofia.host.contributions("panel"), sofia.home, sofia.log.warn)
+      server.on("request", createHttpHandler(sofia, panels, () => lastStartedRun, trusted))
       await new Promise<void>((resolve) => {
-        wss.once("listening", () => {
-          server = wss
-          resolve()
-        })
-        wss.once("error", (e) => {
+        server.once("error", (e) => {
           sofia.log.error(`cannot listen on 127.0.0.1:${port}: ${e.message}`)
           resolve()
         })
-      })
-      wss.on("connection", (ws) => {
-        clients.add(ws)
-        ws.on("message", (data, isBinary) => {
-          if (isBinary) return
-          try {
-            onMessage(ws, data.toString())
-          } catch (e) {
-            sofia.log.error(`desktop message failed: ${e instanceof Error ? e.message : String(e)}`)
-            ws.send(JSON.stringify({ type: "error", message: "处理桌面消息失败" }))
-          }
+        server.listen(port, "127.0.0.1", () => {
+          sofia.log.info(`listening on http://127.0.0.1:${(server.address() as AddressInfo).port}`)
+          resolve()
         })
-        ws.on("close", () => {
-          clients.delete(ws)
-          if (clients.size === 0) {
-            queue.offline()
-            clearCapabilities()
-          }
-        })
-        ws.on("error", () => {})
       })
     })
 
     sofia.on("shutdown", async () => {
       unsubscribe()
+      unsubscribeEvents()
       stream = undefined
       queue.clear()
-      for (const ws of clients) ws.terminate()
-      await new Promise<void>((resolve) => (server ? server.close(() => resolve()) : resolve()))
+      for (const wss of [chat, events]) {
+        wss.close()
+        for (const ws of wss.clients) ws.terminate()
+      }
+      if (server.listening) await new Promise<void>((resolve) => {
+        server.close(() => resolve())
+        server.closeAllConnections()
+      })
     })
   },
 })

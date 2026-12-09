@@ -5,9 +5,10 @@ import { join } from "node:path"
 import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai"
 import { createKernel, createModelRuntime, type Signal, type SofiaEvent } from "@sofia/core"
 import { afterEach, expect, it, vi } from "vitest"
-import { WebSocket, WebSocketServer } from "ws"
+import { WebSocket } from "ws"
 import type { DesktopChatItem } from "../src/history.ts"
 import desktop, { ROOM } from "../src/index.ts"
+import { startDesktop } from "./server.ts"
 
 type Frame =
   | { type: "history"; items: DesktopChatItem[]; hasMore: boolean; reset: boolean }
@@ -41,18 +42,7 @@ async function boot(onDisk = false) {
     await kernel.stop()
     rmSync(home, { recursive: true, force: true })
   }
-  // 让系统分配端口，确保测试连接的就是这次启动的临时扩展。
-  const listener = vi.spyOn(WebSocketServer.prototype, "once")
-  let server: WebSocketServer | undefined
-  try {
-    await kernel.start()
-    server = listener.mock.contexts[listener.mock.calls.findIndex(([event]) => event === "listening")] as WebSocketServer | undefined
-  } finally {
-    listener.mockRestore()
-  }
-  const address = server?.address()
-  if (!server || !address || typeof address === "string") throw new Error("临时桌面服务启动失败")
-  const port = address.port
+  const { server, port } = await startDesktop(kernel)
 
   const connect = async (origin?: string) => {
     const ws = new WebSocket(`ws://127.0.0.1:${port}`, origin ? { origin } : {})
@@ -130,9 +120,10 @@ it("say 广播给所有窗口并创建高优先级的 Owner Signal；回复从�
 it("hello 返回历史与当前状态，最近的形象能力生效，最后一扇窗口关闭后仅撤销形象工具", async () => {
   const t = await boot()
   // 客户端收到关闭握手时，服务端的 close 回调可能尚未触发。等待两端，才启动离线回合。
+  const connected = once(t.server, "connection")
   const c = await t.connect()
-  const [serverSocket] = t.server.clients
-  const disconnected = once(serverSocket!, "close")
+  const [serverSocket] = await connected
+  const disconnected = once(serverSocket, "close")
   c.send({ type: "hello", expressions: ["old"], motions: [] })
   c.send({ type: "hello", expressions: ["smile", "angry", 3], motions: ["wave"] })
   await c.flush()

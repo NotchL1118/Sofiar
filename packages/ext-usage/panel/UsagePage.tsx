@@ -40,8 +40,8 @@ function Summary({ summary: s }: { summary: UsageSummary }) {
       <h2 className="card-label"><span className="stat-icon"><Layers3 size={16} /></span>总 Token 消耗</h2>
       <div className="stat-value">{number.format(s.totalTokens)}<span className="badge usage-rate">缓存命中率 {rate(s.cacheHitRate)}</span></div>
       <div className="card-foot">
-        <span>入 {number.format(s.inputTokens)}</span><span>出 {number.format(s.outputTokens)}</span>
-        <span>缓读 {number.format(s.cacheReadTokens)}</span><span>缓写 {number.format(s.cacheWriteTokens)}</span>
+        <span>输入 {number.format(s.inputTokens)}</span><span>输出 {number.format(s.outputTokens)}</span>
+        <span>缓存读 {number.format(s.cacheReadTokens)}</span><span>缓存写 {number.format(s.cacheWriteTokens)}</span>
       </div>
     </article>
   </div>
@@ -152,7 +152,7 @@ function Breakdown({ report }: { report: UsageReport }) {
           <th scope="row"><code>{m.model}</code><small>{m.provider || "未知供应商"}</small></th>
           <td>{number.format(m.requests)}{m.failed > 0 && <small className="usage-failure">失败 {number.format(m.failed)}</small>}</td>
           <td>{number.format(m.totalTokens)}</td><td>{rate(m.cacheHitRate)}</td>
-          <td>{(m.priced > 0 || m.costUsd > 0) && usd(m.costUsd)}{m.unpriced > 0 && <small><span className="badge usage-warning">{m.priced > 0 ? "部分未计价" : "未计价"}</span></small>}</td>
+          <td>{(m.priced > 0 || m.costUsd > 0) && usd(m.costUsd)}{m.unpriced > 0 && <small><span className="badge usage-warning" title="自定义模型未配置单价，费用按 0 估算">{m.priced > 0 ? "部分未计价" : "未计价"}</span></small>}</td>
         </tr>)}</tbody>
       </table></div> : <p className="empty-state">此时段暂无模型用量</p>}
     </section>
@@ -163,7 +163,7 @@ function Breakdown({ report }: { report: UsageReport }) {
         <tbody>{report.bySource.map((s) => {
           const share = total ? (useCost ? s.costUsd : s.totalTokens) / total : 0
           return <tr key={s.source}>
-            <th scope="row">{s.source === "main" ? "主对话 (Turn)" : <code>{s.source}</code>}</th>
+            <th scope="row">{s.source === "main" ? "主对话" : <code>{s.source}</code>}</th>
             <td>{number.format(s.requests)}</td><td>{number.format(s.totalTokens)}</td><td>{usd(s.costUsd)}</td>
             <td>{rate(share)}<div className="usage-share" aria-hidden="true"><i style={{ width: `${share * 100}%` }} /></div></td>
           </tr>
@@ -206,7 +206,7 @@ export default function UsagePage({ ctx }: { ctx: PanelContext }) {
 
   const report = result?.range === range ? result : undefined
   return <div className="usage-page">
-    <div className="page-head"><div><h1>用量统计</h1><p>汇总主对话 Turn 与各 Extension 发起的 LLM 请求、Token 消耗与估算费用</p></div>
+    <div className="page-head"><div><h1>用量统计</h1><p>汇总日常对话与各扩展发起的模型调用、Token 消耗与估算费用。</p></div>
       <SegmentedControl<UsageRange> label="统计时段" options={ranges} value={range} onChange={setRange} />
     </div>
     {error && <div className="error-box usage-notice" role="alert">读取用量统计失败 · {error}<button className="btn" onClick={() => setRevision((n) => n + 1)}>重试</button></div>}

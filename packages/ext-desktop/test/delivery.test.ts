@@ -11,12 +11,16 @@ import desktop, { ROOM, type DesktopConfig } from "../src/index.ts"
 let server: EventEmitter
 vi.mock("ws", () => ({
   WebSocketServer: class extends EventEmitter {
-    constructor() {
+    readonly clients = new Set<DesktopWindow>()
+    constructor(options: { maxPayload?: number }) {
       super()
-      server = this
-      queueMicrotask(() => this.emit("listening"))
+      if (options.maxPayload) server = this
+      this.on("connection", (window: DesktopWindow) => {
+        this.clients.add(window)
+        window.once("close", () => this.clients.delete(window))
+      })
     }
-    close(done: () => void) { done() }
+    close() { this.emit("close") }
   },
 }))
 
@@ -67,7 +71,7 @@ async function boot(config: DesktopConfig = {}, stream = true) {
   const t = setup({
     faux: { tokenSize: { min: 1, max: 1 } },
     extensions: [{
-      config,
+      config: { port: 0, ...config },
       def: {
         ...desktop,
         setup: (sofia) => desktop.setup({

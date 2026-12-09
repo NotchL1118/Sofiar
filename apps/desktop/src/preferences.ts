@@ -1,52 +1,64 @@
-import { useEffect, useLayoutEffect, useState } from "react"
+import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react"
 
 type Theme = "system" | "light" | "dark"
 const prefix = "sofia.desktop."
 const darkMedia = matchMedia("(prefers-color-scheme: dark)")
 const narrowMedia = matchMedia("(max-width: 599px)")
+export const MIN_STAGE_WIDTH = 220
+export const MAX_STAGE_WIDTH = 520
 
-export function localEndpoint(value: string) {
+function localEndpoint(value: string) {
   try {
     const parsed = new URL(value)
     if (parsed.protocol === "ws:" && ["127.0.0.1", "localhost"].includes(parsed.hostname) &&
       !parsed.username && !parsed.password && !parsed.hash) return value.trim()
-  } catch { /* An incomplete URL can be edited in connection settings. */ }
+  } catch { /* Ignore invalid launch URLs. */ }
   return null
 }
 export const defaultUrl = localEndpoint(new URLSearchParams(location.search).get("url") ?? "") ?? "ws://127.0.0.1:47822"
 
-export function readPreference(key: string) {
+function readPreference(key: string) {
   try { return localStorage.getItem(prefix + key) } catch { return null }
 }
-export function writePreference(key: string, value: string | null) {
-  try {
-    if (value === null) localStorage.removeItem(prefix + key)
-    else localStorage.setItem(prefix + key, value)
-  } catch { /* Preferences stay available for this window. */ }
+function writePreference(key: string, value: string) {
+  try { localStorage.setItem(prefix + key, value) } catch { /* Keep the in-window preference. */ }
 }
 
-export const themeNames = { system: "跟随系统", light: "浅色", dark: "暗色" }
+function subscribeDarkMode(update: () => void) {
+  darkMedia.addEventListener("change", update)
+  return () => darkMedia.removeEventListener("change", update)
+}
+
 export function useTheme() {
-  const [theme, setTheme] = useState<Theme>(() => {
+  const [theme, updateTheme] = useState<Theme>(() => {
     const saved = readPreference("theme")
     return saved === "light" || saved === "dark" ? saved : "system"
   })
-  useLayoutEffect(() => {
-    const apply = () => { document.documentElement.dataset.theme = theme === "system" ? (darkMedia.matches ? "dark" : "light") : theme }
-    apply()
-    darkMedia.addEventListener("change", apply)
-    return () => darkMedia.removeEventListener("change", apply)
-  }, [theme])
-  function cycle() {
-    const next = ({ system: "light", light: "dark", dark: "system" } as const)[theme]
+  const systemDark = useSyncExternalStore(subscribeDarkMode, () => darkMedia.matches)
+  const resolvedTheme = theme === "system" ? (systemDark ? "dark" : "light") : theme
+  useLayoutEffect(() => { document.documentElement.dataset.theme = resolvedTheme }, [resolvedTheme])
+  function setTheme(next: Theme) {
     writePreference("theme", next)
-    setTheme(next)
+    updateTheme(next)
   }
-  return { theme, cycle }
+  function cycle() { setTheme(({ system: "light", light: "dark", dark: "system" } as const)[theme]) }
+  return { theme, resolvedTheme, cycle, setTheme }
 }
 
-export function useStageVisibility() {
+export function clampStageWidth(width: number) {
+  return Number.isFinite(width) ? Math.min(MAX_STAGE_WIDTH, Math.max(MIN_STAGE_WIDTH, width)) : 300
+}
+export function readStageWidth() {
+  return clampStageWidth(Number(readPreference("stageWidth")?.trim() || NaN))
+}
+export function readStageSide(): "left" | "right" {
+  return readPreference("stageSide") === "right" ? "right" : "left"
+}
+
+export function useStageLayout() {
   const [collapsed, setCollapsed] = useState(() => narrowMedia.matches || readPreference("stageCollapsed") === "true")
+  const [stageWidth, setStageWidth] = useState(readStageWidth)
+  const [stageSide, updateSide] = useState(readStageSide)
   useEffect(() => {
     const update = () => setCollapsed(narrowMedia.matches || readPreference("stageCollapsed") === "true")
     narrowMedia.addEventListener("change", update)
@@ -56,5 +68,14 @@ export function useStageVisibility() {
     writePreference("stageCollapsed", String(!collapsed))
     setCollapsed(!collapsed)
   }
-  return { collapsed, toggle }
+  function saveWidth(width: number) {
+    const next = clampStageWidth(width)
+    writePreference("stageWidth", String(next))
+    setStageWidth(next)
+  }
+  function setStageSide(next: "left" | "right") {
+    writePreference("stageSide", next)
+    updateSide(next)
+  }
+  return { collapsed, toggle, stageWidth, saveWidth, stageSide, setStageSide }
 }

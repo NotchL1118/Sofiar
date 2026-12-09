@@ -6,7 +6,7 @@ import { Input } from "./controls"
 interface Choice { id: string; name?: string; contextWindow?: number; reasoning?: boolean }
 const compact = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 })
 function Badges({ item }: { item?: Choice }) {
-  return <>{!!item?.contextWindow && <span className="badge">{compact.format(item.contextWindow)}</span>}{item?.reasoning && <span className="badge">推理</span>}</>
+  return <>{!!item?.contextWindow && <span className="badge" title="上下文窗口">{compact.format(item.contextWindow)} 上下文</span>}{item?.reasoning && <span className="badge">推理</span>}</>
 }
 
 export function Combobox({ label, value, items, onChange, placeholder, custom = true }: {
