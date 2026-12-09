@@ -2,7 +2,7 @@
  * daemon：读取配置 → 构建模型 → 加载扩展 → 启动内核（docs/architecture.md §2.1、§9）。
  */
 import { mkdirSync } from "node:fs"
-import { createKernel, type ExtensionDef, type ExtensionInfo, type HostAPI, type Kernel, type ModelRuntime, type SofiaEvent } from "@sofia/core"
+import { createKernel, type ExtensionDef, type ExtensionInfo, type HostAPI, type Kernel, type ModelRef, type ModelRuntime, type SofiaEvent } from "@sofia/core"
 import { checkConfig, readConfig, readSecrets, sofiaHome, writeConfig } from "./config.ts"
 import { loadExtensions } from "./extensions.ts"
 import { acquireLock } from "./lock.ts"
@@ -17,6 +17,7 @@ export interface DaemonOptions {
   extraExtensions?: { def: ExtensionDef<any>; config?: unknown }[]
   /** 测试用：替换依据配置构建的模型 */
   models?: ModelRuntime
+  onStarting?: (model: ModelRef) => void
   /** 事件流订阅者；在内核启动之前挂上，能收到启动阶段的事件 */
   onEvent?: (e: SofiaEvent) => void
   /** `host.restart()` 被调用、daemon 已停止之后 */
@@ -38,6 +39,7 @@ export async function startDaemon(options: DaemonOptions = {}): Promise<Daemon> 
     const config = readConfig(home)
     const problems = checkConfig(config)
     if (problems.length > 0) throw new Error(`invalid config.json:\n  - ${problems.join("\n  - ")}`)
+    options.onStarting?.(config.model!)
     const secrets = readSecrets(home)
     const models = options.models ?? buildModelRuntime(config, secrets)
     const { loaded, skipped } = await loadExtensions(config, home)

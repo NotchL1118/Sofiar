@@ -9,6 +9,7 @@
  */
 import { createInterface } from "node:readline"
 import { defineExtension, type ExtensionDef, type RoomRef } from "@sofia/core"
+import { redactLog } from "./log.ts"
 
 export interface TerminalOptions {
   input?: NodeJS.ReadableStream
@@ -39,7 +40,7 @@ export function createTerminalExtension(options: TerminalOptions = {}): Extensio
       sofia.registerChannel({
         debounceMs: sofia.config?.debounceMs ?? 0,
         deliver: async (r, text) => print(`\n[${r.label}] Sofia：${text}`),
-        onRunError: (r, error) => print(`\n[${r.label}] （出错了：${error.message}）`),
+        onRunError: (r, error) => print(`\n[${r.label}] （出错了：${redactLog(error.message)}）`),
       })
 
       const send = sofia.registerTool({

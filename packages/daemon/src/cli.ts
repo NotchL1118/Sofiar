@@ -9,10 +9,11 @@ import { spawn } from "node:child_process"
 import { existsSync } from "node:fs"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { type SofiaEvent, Timeline, validateExtensionConfig } from "@sofia/core"
+import { Timeline, validateExtensionConfig } from "@sofia/core"
 import { checkConfig, readConfig, readSecrets, sofiaHome } from "./config.ts"
 import { RESTART_EXIT_CODE, startDaemon } from "./daemon.ts"
 import { loadExtensions } from "./extensions.ts"
+import { createDaemonLog, redactLog } from "./log.ts"
 import { buildModelRuntime } from "./models.ts"
 import { createTerminalExtension } from "./terminal.ts"
 
@@ -39,35 +40,43 @@ function supervise(): void {
   launch()
 }
 
-function logEvent(e: SofiaEvent): void {
-  if (e.type === "ext_error") console.error(`[${e.ext}] error: ${e.error}`)
-  else if (e.type === "log" && e.level !== "debug") console.error(`[${e.ext}] ${e.level}: ${e.message}`)
-  else if (e.type === "hook" && e.error) console.error(`[${e.ext}] hook ${e.event}: ${e.error}`)
-  else if (e.type === "run_end" && e.status === "error") console.error(`[run] ${e.error}`)
-  else if (e.type === "compaction" && !e.ok && e.error !== "nothing to compact") console.error(`[compaction] ${e.error}`)
-}
-
 async function start(): Promise<void> {
   if (!has("--no-supervise") && !process.env.SOFIA_SUPERVISED) return supervise()
-  let exitCode = 0
+  const home = sofiaHome()
+  const terminal = has("--terminal")
+  const log = createDaemonLog(home, terminal)
+  const processInfo = `pid=${process.pid} SOFIA_HOME=${home}`
   const daemon = await startDaemon({
-    extraExtensions: has("--terminal") ? [{ def: createTerminalExtension({ onQuit: () => void shutdown("quit") }) }] : [],
-    onRestart: () => process.exit(RESTART_EXIT_CODE),
-    onEvent: logEvent,
+    home,
+    extraExtensions: terminal ? [{ def: createTerminalExtension({ onQuit: () => void shutdown("quit") }) }] : [],
+    onStarting: model => log.write("daemon", `starting ${processInfo} model=${model.provider}/${model.id}`),
+    onEvent: log.onEvent,
+    onRestart: () => {
+      log.write("daemon", "stopped for restart")
+      process.exit(RESTART_EXIT_CODE)
+    },
+  }).catch(error => {
+    log.write("daemon", `startup failed ${processInfo} · ${errorText(error)}`, "error")
+    process.exit(1)
   })
   const keepAlive = setInterval(() => {}, 1 << 30) // 没有任何 Channel 持有句柄时也保持常驻
-  for (const info of daemon.host.extensions()) {
-    if (info.status === "error") console.error(`[${info.name}] not loaded: ${info.error}`)
-  }
+  const extensions = daemon.host.extensions()
+  const summary = extensions.map(info => `${info.name}: ${info.status}${info.error ? " · " + info.error : ""}`)
+  log.write("daemon", `started · ${summary.join(", ") || "no extensions"}`, extensions.some(info => info.status === "error") ? "warn" : "info")
+  let stopping = false
   async function shutdown(reason: string): Promise<void> {
+    if (stopping) return
+    stopping = true
+    log.write("daemon", `stopping · ${reason}`)
     try {
       await daemon.stop(reason)
     } catch (e) {
-      console.error(errorText(e))
-      exitCode = 1
+      log.write("daemon", errorText(e), "error")
+      process.exit(1)
     }
+    log.write("daemon", "stopped")
     clearInterval(keepAlive)
-    process.exit(exitCode)
+    process.exit(0)
   }
   process.on("SIGINT", () => void shutdown("SIGINT"))
   process.on("SIGTERM", () => void shutdown("SIGTERM"))
@@ -117,7 +126,7 @@ if (!run) {
   try {
     await run()
   } catch (e) {
-    console.error(errorText(e))
+    console.error(command === "start" ? redactLog(errorText(e)) : errorText(e))
     process.exit(1)
   }
 }
