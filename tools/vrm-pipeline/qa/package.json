@@ -1,0 +1,16 @@
+{
+  "name": "sofia-vrm-qa",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "node check.mjs",
+    "preview": "node check.mjs --preview"
+  },
+  "dependencies": {
+    "@pixiv/three-vrm": "3.6.1",
+    "@pixiv/three-vrm-animation": "3.6.1",
+    "gltf-validator": "2.0.0-dev.3.10",
+    "playwright-core": "1.65.2",
+    "three": "0.187.0"
+  }
+}

@@ -1,0 +1,315 @@
+{
+  "failures": [],
+  "models": {
+    "model.vrm": {
+      "triangles": 45132,
+      "skinCount": 1,
+      "weightedBoneCount": 75,
+      "mappedBones": 54,
+      "headHeightMetres": 1.3517,
+      "textures": [
+        "2048×2048",
+        "8×8",
+        "512×512",
+        "1024×512",
+        "1024×256",
+        "1024×1024",
+        "256×256",
+        "512×256",
+        "512×1024",
+        "256×160",
+        "1536×1024",
+        "768×768",
+        "2048×1152",
+        "320×768",
+        "384×192",
+        "640×160"
+      ],
+      "materials": 37,
+      "springJoints": 22,
+      "colliders": 24,
+      "expressionChangedPixels": {
+        "happy": 3362,
+        "angry": 1242,
+        "sad": 1287,
+        "relaxed": 1547,
+        "surprised": 2189,
+        "blink": 2981,
+        "blinkLeft": 1372,
+        "blinkRight": 1548,
+        "aa": 534,
+        "ih": 157,
+        "ou": 167,
+        "ee": 439,
+        "oh": 334,
+        "blush": 981,
+        "shy": 446,
+        "sleepy": 2318,
+        "smug": 1347,
+        "angry+blush": 981,
+        "shy+blush": 981,
+        "blush+aa": 534,
+        "blush+blink": 2982,
+        "lookAt": 1056
+      },
+      "hairMovement": {
+        "maxJointRotationDegrees": 22.106,
+        "maxTailColliderPenetrationMm": 1.5392,
+        "worstContact": {
+          "frame": 46,
+          "hair": "HairJoint-f049e5c8-72ec-4f58-b0de-8e00969b338b",
+          "collider": "J_Bip_C_Neck-03",
+          "tailWorldMetres": [
+            0.0434,
+            1.2979,
+            -0.0053
+          ],
+          "hitRadiusMm": 1.6
+        }
+      },
+      "motions": {
+        "idle": {
+          "duration": 6,
+          "tracks": 38,
+          "maxJointTravelMetres": 0.0158
+        },
+        "think": {
+          "duration": 7.2,
+          "tracks": 38,
+          "maxJointTravelMetres": 0.0072
+        },
+        "crossed_arms": {
+          "duration": 5.4,
+          "tracks": 38,
+          "maxJointTravelMetres": 0.0067
+        },
+        "drowsy": {
+          "duration": 6.4,
+          "tracks": 38,
+          "maxJointTravelMetres": 0.0264
+        },
+        "wave": {
+          "duration": 2.8,
+          "tracks": 38,
+          "maxJointTravelMetres": 0.5898
+        },
+        "stretch": {
+          "duration": 4,
+          "tracks": 38,
+          "maxJointTravelMetres": 0.9035
+        },
+        "sigh": {
+          "duration": 3,
+          "tracks": 38,
+          "maxJointTravelMetres": 0.0626
+        },
+        "flinch": {
+          "duration": 1.2,
+          "tracks": 38,
+          "maxJointTravelMetres": 0.4255
+        }
+      },
+      "alpha": {
+        "solidPixels": 69480,
+        "borderPixels": 0,
+        "candidateDetachedPixels": 2,
+        "connectedAt12xPixels": 2,
+        "isolatedPixels": 0,
+        "isolatedTranslucentPixels": 0
+      },
+      "cameras": {
+        "close": {
+          "headToCameraM": 0.96,
+          "eyeSeparationPixels": 65.1
+        },
+        "normal": {
+          "headToCameraM": 2.2,
+          "eyeSeparationPixels": 27.85
+        },
+        "far": {
+          "headToCameraM": 4.34,
+          "eyeSeparationPixels": 14.15
+        }
+      },
+      "hits": {
+        "head": {
+          "bone": "head",
+          "material": "F00_000_Hair_00_HAIR_01",
+          "boneToSurfaceMm": 178.16,
+          "targetToSurfaceMm": 79.83,
+          "surfaceInRawBoneLocalMm": [
+            -0.16,
+            140.36,
+            109.72
+          ]
+        },
+        "chest": {
+          "bone": "upperChest",
+          "material": "Peacock silk knit • embroidered bodice",
+          "boneToSurfaceMm": 120.92,
+          "targetToSurfaceMm": 120.92,
+          "surfaceInRawBoneLocalMm": [
+            -0.95,
+            -46.58,
+            111.58
+          ]
+        },
+        "leftCheek": {
+          "bone": "head",
+          "material": "F00_000_00_Face_00_SKIN",
+          "boneToSurfaceMm": 108.69,
+          "targetToSurfaceMm": 69.22,
+          "surfaceInRawBoneLocalMm": [
+            20.41,
+            38.18,
+            99.7
+          ]
+        },
+        "leftShoulder": {
+          "bone": "leftShoulder",
+          "material": "Sofia • warm ivory silk",
+          "boneToSurfaceMm": 113.26,
+          "targetToSurfaceMm": 101.14,
+          "surfaceInRawBoneLocalMm": [
+            96.45,
+            51.29,
+            -29.9
+          ]
+        },
+        "leftHand": {
+          "bone": "leftHand",
+          "material": "F00_000_00_Body_00_SKIN",
+          "boneToSurfaceMm": 57.74,
+          "targetToSurfaceMm": 24.38,
+          "surfaceInRawBoneLocalMm": [
+            26.12,
+            51.43,
+            2.59
+          ]
+        },
+        "rightCheek": {
+          "bone": "head",
+          "material": "F00_000_00_Face_00_SKIN",
+          "boneToSurfaceMm": 108.42,
+          "targetToSurfaceMm": 68.09,
+          "surfaceInRawBoneLocalMm": [
+            -23.74,
+            38.35,
+            98.6
+          ]
+        },
+        "rightShoulder": {
+          "bone": "rightShoulder",
+          "material": "Sofia • warm ivory silk",
+          "boneToSurfaceMm": 111.53,
+          "targetToSurfaceMm": 98.58,
+          "surfaceInRawBoneLocalMm": [
+            -93.98,
+            52.65,
+            -28.91
+          ]
+        },
+        "rightHand": {
+          "bone": "rightHand",
+          "material": "F00_000_00_Body_00_SKIN",
+          "boneToSurfaceMm": 57.67,
+          "targetToSurfaceMm": 24.2,
+          "surfaceInRawBoneLocalMm": [
+            -25.93,
+            51.43,
+            2.97
+          ]
+        }
+      }
+    }
+  },
+  "bytes": {
+    "model.vrm": 12766788,
+    "motions/idle.vrma": 52892,
+    "motions/think.vrma": 53064,
+    "motions/crossed_arms.vrma": 39052,
+    "motions/drowsy.vrma": 55248,
+    "motions/wave.vrma": 43356,
+    "motions/stretch.vrma": 88832,
+    "motions/sigh.vrma": 33808,
+    "motions/flinch.vrma": 39100
+  },
+  "gltfValidation": {
+    "model.vrm": {
+      "sha256": "30ebdd1fd18452cecf3db92351efe24208e930011c41578ac0efb36b0eb8ec9a",
+      "errors": 0,
+      "warnings": {
+        "MULTIPLE_EXTENSIONS": 37,
+        "MESH_PRIMITIVE_GENERATED_TANGENT_SPACE": 15
+      }
+    },
+    "motions/idle.vrma": {
+      "sha256": "351d65cf6f7083a8a0e427d105218897d38311bef2295407e2c9cc59fb493a25",
+      "errors": 0,
+      "warnings": {}
+    },
+    "motions/think.vrma": {
+      "sha256": "c0ee75d85727dfe41b75aada041b4b0289da753a9ccb01b1a094829f1b74d005",
+      "errors": 0,
+      "warnings": {}
+    },
+    "motions/crossed_arms.vrma": {
+      "sha256": "e920f2e616e0cb1ab4b1f0010f198ad1cda5f330b24c3434d38926d11bd80f29",
+      "errors": 0,
+      "warnings": {}
+    },
+    "motions/drowsy.vrma": {
+      "sha256": "6b9f18a778e291348d32ae07a998dd9e3f48273c1db81fc68d5c88580d29b148",
+      "errors": 0,
+      "warnings": {}
+    },
+    "motions/wave.vrma": {
+      "sha256": "71e6e7ce9c085e74ef37848aee29e374f610f1f21ee933bb3b6e47af1c1ebeeb",
+      "errors": 0,
+      "warnings": {}
+    },
+    "motions/stretch.vrma": {
+      "sha256": "c33f93d26b0605485aa3ac8f47edd8aa887e86dfadd7ae7b9248038cb2f4bfd7",
+      "errors": 0,
+      "warnings": {}
+    },
+    "motions/sigh.vrma": {
+      "sha256": "ad6ca8ab7fff463356e4ea8273076e2383744751f44f978b92f931d405551fc8",
+      "errors": 0,
+      "warnings": {}
+    },
+    "motions/flinch.vrma": {
+      "sha256": "5542000580e38d7212c2d35a18b6a9eb0bc9e0d4baf3ea65a11687d18be7274b",
+      "errors": 0,
+      "warnings": {}
+    }
+  },
+  "comparisonToOatmeal": {
+    "matchingFaceAndHairPrimitives": {
+      "Face.baked": 10,
+      "Hair001.baked": 4
+    },
+    "matchingAttributeIndexAndMorphArrays": 644,
+    "matchingOriginalEyeTextures": 6,
+    "matchingOriginalPresets": 18,
+    "previousOutfitSha256": "83fd7a771395790b1bf0d100b581f11c1394b241570d6a39e0f68939d8f79bfb",
+    "matchingFaceHairEyeAndBlushTextures": 19
+  },
+  "outfitReview": {
+    "full": {
+      "changedPixels": 135634,
+      "totalPixels": 505000,
+      "angle": 9
+    },
+    "bust": {
+      "changedPixels": 220516,
+      "totalPixels": 657400,
+      "angle": 14
+    },
+    "skirt": {
+      "changedPixels": 232597,
+      "totalPixels": 486400,
+      "angle": 27
+    }
+  }
+}
