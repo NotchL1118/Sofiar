@@ -1,11 +1,16 @@
-Sofia base animation pack
+Sofia atelier animation pack
 
-idle.vrma, think.vrma, crossed_arms.vrma, drowsy.vrma, wave.vrma,
-stretch.vrma, sigh.vrma and flinch.vrma are original motions authored
-for this project. No third-party animation or motion capture is included.
+These 15 VRMA animations are original works authored for this project:
+
+  idle.vrma, think.vrma, crossed_arms.vrma, drowsy.vrma, peek.vrma,
+  wave.vrma, stretch.vrma, sigh.vrma, flinch.vrma, nod.vrma,
+  shake_head.vrma, tilt_head.vrma, headpat_enjoy.vrma, shy_fidget.vrma,
+  cheer.vrma.
+
+No third-party animation or motion capture is included.
 
 To the extent possible under law, the Sofia contributors have waived
-all copyright and related or neighboring rights to these eight animations
+all copyright and related or neighboring rights to these fifteen animations
 under CC0 1.0 Universal. This dedication permits copying, modification,
 commercial use and redistribution.
 

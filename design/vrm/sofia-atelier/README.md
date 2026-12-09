@@ -8,7 +8,13 @@
 
 ## 动作与使用条件
 
-[motions/](motions/) 中的 `idle`、`think`、`crossed_arms`、`drowsy` 适合循环播放。`wave`、`stretch`、`sigh`、`flinch` 适合单次播放。八个动作采用 CC0。[动作许可](motions/LICENSE.txt)
+[motions/](motions/) 包含 15 个 30 FPS 原创 CC0 动作。播放器读取每个文件的 `animations[0].extras.loop` 选择循环或单次播放。单次动作从 `idle` 起始姿态出发并回到同一姿态，眼球、表情和口型留给客户端驱动。[动作预览](previews/motions.png) · [动作许可](motions/LICENSE.txt)
+
+| 播放方式 | 动作文件名（均为 `.vrma`） |
+| --- | --- |
+| 循环驻留 | `idle` 自然站立、`think` 思考、`crossed_arms` 抱胸、`drowsy` 打瞌睡、`peek` 背手探头 |
+| 单次姿势与手势 | `wave` 挥手、`stretch` 伸懒腰、`sigh` 叹气、`flinch` 受惊 |
+| 单次互动反馈 | `nod` 连点两次头、`shake_head` 摇头、`tilt_head` 好奇歪头、`headpat_enjoy` 蹭手、`shy_fidget` 害羞合手、`cheer` 握拳欢呼 |
 
 角色以 VRoid Studio 的 AvatarSample_A 为基底，适用 pixiv 公布的样本使用条件。[官方角色页](https://hub.vroid.com/en/characters/2843975675147313744/models/5644550979324015604) · [样本条款](https://vroid.pixiv.help/hc/en-us/articles/4402394424089)
 
@@ -22,6 +28,7 @@ base=design/vrm/sofia-sample-a/model.vrm
 python3 tools/vrm-pipeline/model/build_atelier.py --base "$base" --output "$assets/model.vrm"
 node tools/vrm-pipeline/qa/check.mjs --assets "$assets" --outfit-source "$base"
 python3 tools/vrm-pipeline/model/build_atelier.py --base "$base" --output "$assets/model.vrm" --thumbnail "$assets/previews/outfit-portrait.png"
-node tools/vrm-pipeline/qa/check.mjs --assets "$assets" --model-only
+python3 tools/vrm-pipeline/motions/generate.py --model "$assets/model.vrm" --out "$assets/motions"
+node tools/vrm-pipeline/qa/check.mjs --assets "$assets"
 python3 tools/vrm-pipeline/qa/verify_sample_a.py "$base" "$assets/model.vrm"
 ```
