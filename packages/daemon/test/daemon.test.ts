@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url"
 import { createModels, fauxAssistantMessage, fauxProvider } from "@earendil-works/pi-ai"
 import { createModelRuntime } from "@sofia/core"
 import { describe, expect, it } from "vitest"
-import { acquireLock, buildModelRuntime, checkConfig, createTerminalExtension, loadExtensions, readSecrets, startDaemon } from "../src/index.ts"
+import { acquireLock, buildModelRuntime, checkConfig, createTerminalExtension, defaultConfig, ensureConfig, loadExtensions, readConfig, readSecrets, startDaemon, writeConfig } from "../src/index.ts"
 
 declare module "@sofia/core" {
   interface Contributions { testLabel: string }
@@ -99,6 +99,48 @@ describe("单实例锁", () => {
 })
 
 describe("配置", () => {
+  it("首次创建默认配置，已有配置保留原文", () => {
+    const home = join(tmp(), "new", "home")
+    const path = join(home, "config.json")
+    const defaults = defaultConfig()
+    expect(defaults).toStrictEqual({
+      providers: {},
+      extensions: [
+        { use: "@sofia/ext-persona" },
+        { use: "@sofia/ext-memory-md" },
+        { use: "@sofia/ext-compaction" },
+        { use: "@sofia/ext-desktop" },
+        { use: "@sofia/ext-heartbeat", config: { idleHours: 6, quietHours: "23:00-08:00" } },
+        { use: "@sofia/ext-trace" },
+        { use: "@sofia/ext-usage" },
+      ],
+    })
+    expect(ensureConfig(home)).toStrictEqual(defaults)
+    expect(readConfig(home)).toStrictEqual(defaults)
+    defaults.extensions!.pop()
+    expect(defaultConfig()).toStrictEqual(readConfig(home))
+
+    const existing = JSON.stringify(baseConfig)
+    writeFileSync(path, existing)
+    expect(ensureConfig(home)).toEqual(baseConfig)
+    expect(readFileSync(path, "utf8")).toBe(existing)
+  })
+
+  it("未选主模型时可以保存配置，仍须解析已启用扩展的模型", () => {
+    const home = tmp()
+    const config = {
+      providers: baseConfig.providers,
+      extensions: [{ use: "@sofia/ext-memory-md", config: { model: baseConfig.model } }],
+    }
+    writeConfig(home, config)
+    expect(readConfig(home)).toEqual(config)
+
+    const model = { provider: "anthropic", id: "no-such-model" }
+    expect(() => writeConfig(home, { extensions: [{ use: "@sofia/ext-memory-md", config: { model } }] }))
+      .toThrow('extensions[0].config.model: provider "anthropic" has no model "no-such-model"')
+    expect(readConfig(home)).toEqual(config)
+  })
+
   it("密钥文件读取分离的 providers 与 secrets，格式错误时只报告路径和原因", () => {
     const home = tmp()
     const path = join(home, "secrets.json")
@@ -145,6 +187,7 @@ describe("配置", () => {
     ])
     for (const model of [null, "chat", { provider: "", id: "chat" }, { provider: "faux", id: "" }]) {
       expect(checkConfig({ model })).toEqual(["model must have provider and id"])
+      expect(checkConfig({ model }, { requireModel: false })).toEqual(["model must have provider and id"])
     }
     const model = { ...baseConfig.model, thinking: "off" }
     expect(checkConfig({ ...baseConfig, model }).join(" ")).toContain("thinking")
@@ -285,7 +328,6 @@ describe("daemon", () => {
       expect(existsSync(join(home, "timeline.db"))).toBe(true)
 
       expect(echo.sofia.host.readConfig()).toEqual(config)
-      expect(() => daemon.host.writeConfig({})).toThrow(/model is required/)
       const missing = { provider: "anthropic", id: "no-such-model" }
       expect(() => daemon.host.writeConfig({ ...config, model: missing })).toThrow(/has no model "no-such-model"/)
       expect(() => daemon.host.writeConfig({ ...config, extensions: [{ use: "@sofia/ext-memory-md", config: { model: missing } }] }))
@@ -310,9 +352,9 @@ describe("daemon", () => {
     expect(existsSync(join(home, "daemon.lock"))).toBe(false)
   })
 
-  it("配置有误时拒绝启动并释放锁", async () => {
+  it("默认配置未选主模型时拒绝启动并释放锁", async () => {
     const home = tmp()
-    writeFileSync(join(home, "config.json"), "{}")
+    ensureConfig(home)
     await expect(startDaemon({ home })).rejects.toThrow(/model is required/)
     expect(existsSync(join(home, "daemon.lock"))).toBe(false)
   })
@@ -366,6 +408,11 @@ describe("CLI", () => {
 
   it("check 与 export", async () => {
     const home = tmp()
+    ensureConfig(home)
+    const unconfigured = run(home, "check")
+    expect(unconfigured.status).toBe(1)
+    expect(unconfigured.stderr).toContain("model is required")
+
     writeFileSync(join(home, "config.json"), JSON.stringify({ ...baseConfig, extensions: [{ use: "./nope.ts" }] }))
     const bad = run(home, "check")
     expect(bad.status).toBe(1)

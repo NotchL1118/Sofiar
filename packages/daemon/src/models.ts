@@ -70,13 +70,12 @@ export function readModelRef(value: unknown, path: string, problems: string[]): 
 }
 
 /** 构建模型目录并解析所有已配置的引用，启动和保存配置时即可发现无效模型。 */
-export function buildModelRuntime(
+export function buildModelCatalog(
   config: SofiaConfig,
   secrets: Secrets,
   env: Record<string, string | undefined> = process.env,
   extraModelRefs: readonly ModelRef[] = [],
-): ModelRuntime {
-  if (!config.model) throw new Error("model is required")
+) {
   const problems: string[] = []
   const refs = extensionModelRefs(config.extensions, problems)
   for (const [i, ref] of extraModelRefs.entries()) refs.push({ path: `extraModelRefs[${i}]`, ref })
@@ -95,7 +94,8 @@ export function buildModelRuntime(
   }
   const models = createModels({ credentials, authContext })
   const builtin = new Map(builtinProviders().map((p) => [p.id, p]))
-  const used = new Set([...Object.keys(providers), config.model.provider, ...refs.map(({ ref }) => ref.provider)])
+  const used = new Set([...Object.keys(providers), ...refs.map(({ ref }) => ref.provider)])
+  if (config.model) used.add(config.model.provider)
 
   for (const name of used) {
     const def = providers[name]
@@ -137,16 +137,23 @@ export function buildModelRuntime(
     )
   }
 
-  const { provider, id, thinking } = config.model
-  const model = models.getModel(provider, id)
-  if (!model) throw new Error(`model: provider "${provider}" has no model "${id}"`)
-  for (const { path, ref } of refs) {
-    if (!models.getModel(ref.provider, ref.id)) throw new Error(`${path}: provider "${ref.provider}" has no model "${ref.id}"`)
+  function resolve(path: string, { provider, id, thinking }: ModelRef) {
+    const model = models.getModel(provider, id)
+    if (!model) throw new Error(`${path}: provider "${provider}" has no model "${id}"`)
+    return { model, thinking }
   }
+  const defaultModel = config.model && resolve("model", config.model)
+  for (const { path, ref } of refs) resolve(path, ref)
+  return { models, defaultModel }
+}
 
-  return createModelRuntime({
-    getModel: (provider, id) => models.getModel(provider, id),
-    streamSimple: (model, context, options) => models.streamSimple(model, context, options),
-    completeSimple: (model, context, options) => models.completeSimple(model, context, options),
-  }, { model, thinking })
+export function buildModelRuntime(
+  config: SofiaConfig,
+  secrets: Secrets,
+  env?: Record<string, string | undefined>,
+  extraModelRefs?: readonly ModelRef[],
+): ModelRuntime {
+  const { models, defaultModel } = buildModelCatalog(config, secrets, env, extraModelRefs)
+  if (!defaultModel) throw new Error("model is required")
+  return createModelRuntime(models, defaultModel)
 }

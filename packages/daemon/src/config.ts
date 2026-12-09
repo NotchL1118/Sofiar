@@ -1,12 +1,13 @@
 /**
  * config.json / secrets.json 的读写与校验（docs/architecture.md §9）。
  */
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs"
+import { randomUUID } from "node:crypto"
+import { existsSync, linkSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
 import { getBuiltinProviders } from "@earendil-works/pi-ai/providers/all"
 import type { SofiaConfig } from "@sofia/core"
-import { buildModelRuntime, extensionModelRefs, readModelRef } from "./models.ts"
+import { buildModelCatalog, extensionModelRefs, readModelRef } from "./models.ts"
 
 export interface CustomModelDef {
   id: string
@@ -59,6 +60,46 @@ export function readConfig(home: string): SofiaConfig {
   return readJson(path) as SofiaConfig
 }
 
+export function defaultConfig(): SofiaConfig {
+  return {
+    providers: {},
+    extensions: [
+      { use: "@sofia/ext-persona" },
+      { use: "@sofia/ext-memory-md" },
+      { use: "@sofia/ext-compaction" },
+      { use: "@sofia/ext-desktop" },
+      { use: "@sofia/ext-heartbeat", config: { idleHours: 6, quietHours: "23:00-08:00" } },
+      { use: "@sofia/ext-trace" },
+      { use: "@sofia/ext-usage" },
+    ],
+  }
+}
+
+function writeConfigFile(path: string, config: SofiaConfig, commit: (tmp: string, path: string) => void): void {
+  const tmp = `${path}.${randomUUID()}.tmp`
+  try {
+    writeFileSync(tmp, `${JSON.stringify(config, null, 2)}\n`, { flag: "wx" })
+    commit(tmp, path)
+  } finally {
+    rmSync(tmp, { force: true })
+  }
+}
+
+export function ensureConfig(home: string): SofiaConfig {
+  mkdirSync(home, { recursive: true })
+  const path = join(home, "config.json")
+  if (existsSync(path)) return readConfig(home)
+  const config = defaultConfig()
+  try {
+    // link 只发布到尚不存在的路径，避免覆盖另一个进程刚保存的配置。
+    writeConfigFile(path, config, linkSync)
+    return config
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error
+    return readConfig(home)
+  }
+}
+
 function isStringMap(v: unknown): v is Record<string, string> {
   return isObject(v) && Object.values(v).every((item) => typeof item === "string")
 }
@@ -83,12 +124,10 @@ export function readSecrets(home: string): Secrets {
 
 /** 校验后原子写入 config.json。 */
 export function writeConfig(home: string, config: SofiaConfig): void {
-  const problems = checkConfig(config)
+  const problems = checkConfig(config, { requireModel: false })
   if (problems.length > 0) throw new Error(`invalid config: ${problems.join("; ")}`)
-  buildModelRuntime(config, readSecrets(home))
-  const path = join(home, "config.json")
-  writeFileSync(`${path}.tmp`, `${JSON.stringify(config, null, 2)}\n`)
-  renameSync(`${path}.tmp`, path)
+  buildModelCatalog(config, readSecrets(home))
+  writeConfigFile(join(home, "config.json"), config, renameSync)
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v)
@@ -126,7 +165,7 @@ export function isBuiltinProvider(name: string): boolean {
 }
 
 /** 结构性校验：provider 定义、自定义模型、模型引用、扩展条目。返回问题列表。 */
-export function checkConfig(config: unknown): string[] {
+export function checkConfig(config: unknown, options?: { requireModel?: boolean }): string[] {
   const problems: string[] = []
   if (!isObject(config)) return ["config must be a JSON object"]
 
@@ -165,11 +204,10 @@ export function checkConfig(config: unknown): string[] {
 
   if (config.models !== undefined) problems.push("models is no longer supported; use top-level model and extension config.model")
   const refs = extensionModelRefs(config.extensions, problems)
-  if (config.model === undefined) problems.push("model is required")
-  else {
+  if (config.model !== undefined) {
     const ref = readModelRef(config.model, "model", problems)
     if (ref) refs.unshift({ path: "model", ref })
-  }
+  } else if (options?.requireModel !== false) problems.push("model is required")
   for (const { path, ref } of refs) {
     const provider = Object.hasOwn(providers, ref.provider) ? providers[ref.provider] : undefined
     if (!provider && !isBuiltinProvider(ref.provider)) {
