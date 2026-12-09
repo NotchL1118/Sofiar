@@ -7,7 +7,7 @@
 
 ## 0. 目标与原则
 
-Sofia 是一个**长期运行的个人陪伴 Agent**：一个人格、一条永不结束的 Timeline，同时活在多个 Channel（本地桌面 Live2D、Telegram……）里，像同一个人一样与 Owner 和其他 Contact 交流。
+Sofia 是一个**长期运行的个人陪伴 Agent**：一个人格、一条永不结束的 Timeline，同时活在多个 Channel（本地桌面 3D VRM 伴侣、Telegram……）里，像同一个人一样与 Owner 和其他 Contact 交流。
 
 设计原则：
 
@@ -300,7 +300,7 @@ pi-ai 1.5 把系统提示词存为 Timeline 中的 `SystemMessage`：第一条�
 
 | 放 Section | 放 user 消息 |
 |---|---|
-| 内核规则、人设、memory.md、各 Channel 说明与 Owner 所在的 Room 列表、Live2D 可用动作 | Signal、Recall、当前时间、Notice |
+| 内核规则、人设、memory.md、各 Channel 说明与 Owner 所在的 Room 列表、桌面 Avatar 可用 Cue 维度 | Signal（含动态本体感觉 notes）、Recall、当前时间、Notice |
 
 ### 6.3 Section provider
 
@@ -317,7 +317,7 @@ sofia.registerSection(name, (ctx: { reason: "run" | "rebuild" }) => string | nul
 
 - **命名空间**：扩展注册时只写动作名（如 `send`），内核自动加前缀 `{扩展名}_`，模型看到的是全名（`telegram_send`）。全名须匹配 provider 限制 `^[a-zA-Z0-9_-]{1,64}$`，不合法则拒绝注册并记 `ext_error`。
 - **冲突**：不同扩展的工具因前缀天然不重名；同一扩展重复注册同名工具 → 替换旧的。扩展名的唯一性在加载时保证（§8.1）。不支持跨扩展替换工具。
-- `sofia.registerTool(tool)` 返回 `{ name: 全名, unregister() }`；扩展在 Section 中提及自己的工具时用这个全名。任何时候可注册/注销（如 ext-desktop 在客户端连上时注册 Live2D 工具，断开时注销）。
+- `sofia.registerTool(tool)` 返回 `{ name: 全名, unregister() }`；扩展在 Section 中提及自己的工具时用这个全名。任何时候可注册/注销（如 ext-desktop 在客户端连上时注册 `desktop_act` 具身工具，断开时注销）。
 - **只在 Run 开始时生效**：内核在 Run 开始设置 `agent.state.tools`，loop 自动把差异声明为 `toolsAdded/toolsRemoved` system 消息并经 `message_end` 落盘；Run 进行中工具集不变。
 - 工具**不随 Focus Room 变化**：她在群里也能用 `telegram_send` 私聊 Owner。
 - 工具类型即 pi-agent-core 的 `AgentTool`（参数为 JSON Schema，推荐 `@earendil-works/pi-schema` 构建）。
@@ -607,17 +607,18 @@ pi-agent-core 的原始事件（`agent_start` `turn_start` `turn_end` `message_s
 
 | 方向 | 消息 |
 |---|---|
-| 窗口 → daemon | `hello { expressions?, motions?, historyLimit? }`、`history { beforeSeq?, limit? }`、`say { text?, images?, clientId? }`、`stop` |
-| daemon → 窗口 | `history { items, hasMore, reset }`、`user_message { item, clientId? }`、`run_state { status, silenced? }`、`reply_end { text, at, proactive? }`、`expression { name }`、`motion { name }`、`error { message }` |
+| 窗口 → daemon | `hello { capabilities?, presence?, historyLimit? }`、`presence { mode?, posture?, emotion?, blush?, dnd? }`、`touch { zone, kind, count? }`、`history { beforeSeq?, limit? }`、`say { text?, images?, clientId? }`、`stop` |
+| daemon → 窗口 | `history { items, hasMore, reset }`、`user_message { item, clientId? }`、`run_state { status, silenced? }`、`reply_end { text, at, proactive? }`、`cue { cue }`、`error { message }` |
 
 - 桌面 Channel 以完整气泡投递普通回复。模型在两条消息之间空一行（仅含空白字符的行）即可分隔气泡。在反引号或波浪号代码围栏内，空行保留为正文。每条 assistant 消息单独解析，读到空行末尾的换行符时排入前一个气泡，`deliver` 时处理末段。每个气泡对应一帧 `reply_end`。详见 [ADR-0008](adr/0008-desktop-multi-bubble-delivery.md)。
+- 任一普通回复气泡或 `desktop_send` 留言段首可内嵌 `[act: …]` 具身演出指令（Cue），包含表情（`emotion`）、脸红叠加（`blush` / `no_blush`）、循环姿态（`posture`）、单次手势（`gesture`）、视线（`gaze=owner|away|chat|down`）与镜头距离（`distance=close|normal|far`）。扩展在出队发送该气泡时同步广播 `{ type: "cue", cue }` 并从可见文本中剥离标签；纯指令段只触发 `cue` 不产生空气泡。原始文本保留在 Timeline 中供模型记忆。详见 [ADR-0014](adr/0014-embodied-cues-and-perception.md)。
 - 首个气泡立即发送。后续气泡的等待按下一条正文长度计算。配置 `pacing` 的默认值为 `{ enabled: true, baseMs: 100, perCharMs: 12, maxMs: 500 }`。间隔为 `min(maxMs, baseMs + perCharMs × 长度)` 毫秒，再随机浮动 ±15%。关闭节奏或窗口离线时跳过等待。
-- `desktop_send({ messages: string[] })` 和 `channel:desktop` 在 setup 时注册。每项对应一条主动留言，去除首尾空白并过滤空项，整组为空或超过 10 条时报错。成功时工具结果的 `details` 存储 `{ room, messages: [{ text, at }, …] }`，离线时也会写入 Timeline。
-- 最近一次 `hello` 决定形象工具 `desktop_expression`、`desktop_motion` 的可选名称。最后一个连接断开时撤销形象工具和对应的 Section 提示，留言工具和基础说明持续有效。
-- `hello` 先返回历史首屏，再返回当前状态。`history` 仅响应请求方。扩展只读打开 `timeline.db`，倒序扫描，按 seq 正序返回桌面 room Signal（文字和图片）、按相同分隔规则拆开的有效 assistant 正文，以及成功的 `desktop_send` 工具结果中 `details.messages` 的各条留言。同一条 Timeline 记录的气泡共用 seq、各有稳定的 id，分页边界处整组返回，窗口按 id 去重。内部 Signal、思考、Silence Token、失败或中止的回复均不展示。
-- 所有窗口同步 Owner 消息、完整气泡与桌面 Run 状态。`thinking` 表示思考或工具执行，`speaking` 显示输入提示。Run 结束时等已排队的气泡发完再广播 `idle`。`stop` 清空待发气泡并中止 Run，新的 `say` 保留待发气泡。只有成功消费 Owner 的消息且整轮没有发言才附带静默提示，内部心跳可以安静结束。
+- `desktop_send({ messages: string[] })` 和 `channel:desktop` 在 setup 时注册。每项对应一条主动留言，解析段首 `[act: …]` 后至少需要一条非空正文，总项数不超过 10 条。成功时工具结果的 `details` 存储 `{ room, messages: [{ text, at }, …] }`，离线时也会写入 Timeline。
+- 最近一次 `hello.capabilities` 决定具身演出工具 `desktop_act` 的可选枚举与 `channel:desktop` 的静态说明（用于无言肢体回应配合 `[[NO_REPLY]]`，或跨 Room 驱动桌面 Avatar）。动态本体感觉（`Stage` / `Overlay` / `Hidden` 形态、姿态、表情、勿扰）与近 5 分钟内的轻触缓冲不修改 `Section`（保护前缀 KV 缓存）：Owner 在桌面发言时写入 `Signal.notes`，非桌面直发的 Run 通过 `context` hook 临时附在最后一条输入消息末尾；近 15 秒内累计重度/连续触碰或在 `drowsy` / `angry` 状态下触碰（且未开启勿扰、满足 `touchCooldownMs` 默认 45 秒冷却）时，发出定向到 `desktop:direct:main` 的 `internal` Signal 主动唤醒空闲的 Sofia。最后一个连接断开时撤销 `desktop_act` 和对应的能力提示。
+- `hello` 先返回历史首屏，再返回当前状态。`history` 仅响应请求方。扩展只读打开 `timeline.db`，倒序扫描，按 seq 正序返回桌面 room Signal（文字和图片）、按相同分隔与 `[act: …]` 剥离规则投影的有效 assistant 正文，以及成功的 `desktop_send` 工具结果中 `details.messages` 的各条留言。同一条 Timeline 记录的气泡共用 seq、各有稳定的 id，分页边界处整组返回，窗口按 id 去重。内部 Signal、思考、Silence Token、失败或中止的回复均不展示。
+- 所有窗口同步 Owner 消息、完整气泡、具身 Cue 与桌面 Run 状态。`thinking` 表示思考或工具执行，`speaking` 显示输入提示。Run 结束时等已排队的气泡发完再广播 `idle`。`stop` 清空待发气泡并中止 Run，新的 `say` 保留待发气泡。只有成功消费 Owner 的消息且整轮没有发言才附带静默提示，内部心跳或触碰唤醒可以纯靠肢体动作安静结束。
 - 服务监听 `127.0.0.1:<port>`（默认 47822）。聊天 WebSocket 使用 `/`，事件 WebSocket 使用 `/api/events`。两者和 HTTP 共用 Host、Origin 校验规则（§10.8）。
-- Electron 使用沙箱渲染器，通过 Vite 加载 React、TypeScript 与 Tailwind CSS v4 客户端。聊天窗口支持主题、图片、Markdown 和历史翻页。舞台经 `src/avatar/` 的类型接口驱动 Sofia 的手绘立绘，后续 Live2D 实现沿用该接口和现有协议。详见[桌面客户端说明](../apps/desktop/README.md)。
+- Electron 使用沙箱渲染器，通过 Vite 加载 React、TypeScript、Tailwind CSS v4 与 Three.js + `@pixiv/three-vrm` 客户端。单一连续的 3D VRM Avatar 在主窗口全身 `Stage` 与无边框透明半身 `Overlay`（桌宠模式）之间互斥切换，仅当前可见端运行自适应帧率 WebGL 渲染（活跃 60fps、静置降频、隐藏 0fps），通过带贴图 Alpha 过滤的射线拾取响应触碰与透明区域鼠标穿透。详见 [ADR-0013](adr/0013-vrm-stage-and-overlay-avatar.md) 与[桌面客户端说明](../apps/desktop/README.md)。
 
 ### 10.6 ext-heartbeat
 
@@ -712,7 +713,7 @@ ext-usage 的 Panel 通过 `GET /api/ext/usage/report` 调用 `queryUsage()`。�
 2. `ext-persona`、`ext-compaction`、`ext-memory-md`。
 3. `ext-telegram`。
 4. `ext-trace`、`ext-heartbeat`。
-5. `ext-desktop` + `apps/desktop`（Live2D）。
+5. `ext-desktop` + `apps/desktop`（3D VRM Stage / Overlay）。
 6. 在桌面端口提供配置、扩展管理、事件流和 Panel。
 
 ---

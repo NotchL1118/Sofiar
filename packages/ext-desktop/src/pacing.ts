@@ -1,3 +1,5 @@
+import type { AvatarCue } from "./cue.ts"
+
 export interface DesktopPacing {
   enabled?: boolean
   baseMs?: number
@@ -13,7 +15,8 @@ export interface SentBubble {
 }
 
 interface Batch {
-  texts: string[]
+  items: { text: string; cue?: AvatarCue }[]
+  next: number
   send: (message: SentBubble) => void
   sent: SentBubble[]
   finish: (sent: SentBubble[]) => void
@@ -24,6 +27,7 @@ export function createBubbleQueue(
   pacing: DesktopPacing | undefined,
   online: () => boolean,
   updateStatus: () => void,
+  sendCue: (cue: AvatarCue) => void,
 ) {
   const { enabled, baseMs, perCharMs, maxMs } = { ...defaultPacing, ...pacing }
   const batches: Batch[] = []
@@ -32,8 +36,8 @@ export function createBubbleQueue(
   function drain(pause: boolean): void {
     while (batches.length) {
       const batch = batches[0]!
-      const text = batch.texts[batch.sent.length]!
-      if (pause && enabled && online()) {
+      const { text, cue } = batch.items[batch.next]!
+      if (text && pause && enabled && online()) {
         const delay = Math.min(maxMs, Math.max(baseMs, baseMs + text.length * perCharMs))
         if (delay > 0) {
           timer = setTimeout(() => {
@@ -43,24 +47,28 @@ export function createBubbleQueue(
           break
         }
       }
-      const message = { text, at: Date.now() }
-      batch.send(message)
-      batch.sent.push(message)
-      if (batch.sent.length === batch.texts.length) {
+      if (cue) sendCue(cue)
+      if (text) {
+        const message = { text, at: Date.now() }
+        batch.send(message)
+        batch.sent.push(message)
+        pause = true
+      }
+      batch.next++
+      if (batch.next === batch.items.length) {
         batches.shift()
         batch.finish(batch.sent)
       }
-      pause = true
     }
     updateStatus()
   }
 
   return {
     get pending() { return batches.length > 0 },
-    enqueue(texts: string[], send: Batch["send"], continuation = false): Promise<SentBubble[]> {
-      if (!texts.length) return Promise.resolve([])
+    enqueue(items: Batch["items"], send: Batch["send"], continuation = false): Promise<SentBubble[]> {
+      if (!items.length) return Promise.resolve([])
       return new Promise((finish) => {
-        batches.push({ texts, send, sent: [], finish })
+        batches.push({ items, next: 0, send, sent: [], finish })
         if (batches.length === 1) drain(continuation)
       })
     },

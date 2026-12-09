@@ -6,7 +6,29 @@ function subscribe(channel, callback) {
   return () => { ipcRenderer.removeListener(channel, listener) }
 }
 
+// did-finish-load can precede the first React effect in a newly opened Overlay.
+let quickReplyPending = false
+const quickReplyListeners = new Set()
+ipcRenderer.on("launcher:quick-reply", () => {
+  quickReplyPending = quickReplyListeners.size === 0
+  for (const listener of quickReplyListeners) listener()
+})
+
 contextBridge.exposeInMainWorld("sofiaLauncher", {
+  getPresence: () => ipcRenderer.invoke("launcher:get-presence"),
+  onPresence: (callback) => subscribe("launcher:presence", callback),
+  setPresenceMode: (mode) => ipcRenderer.invoke("launcher:set-presence-mode", mode),
+  updateAvatarState: (patch) => ipcRenderer.invoke("launcher:update-avatar-state", patch),
+  resetOverlayPosition: () => ipcRenderer.invoke("launcher:reset-overlay-position"),
+  setOverlayHit: (hit) => ipcRenderer.send("launcher:overlay-hit", hit),
+  dragOverlay: (payload) => ipcRenderer.send("launcher:drag-overlay", payload),
+  onQuickReply: callback => {
+    quickReplyListeners.add(callback)
+    if (quickReplyPending) { quickReplyPending = false; callback() }
+    return () => { quickReplyListeners.delete(callback) }
+  },
+  listAvatars: () => ipcRenderer.invoke("launcher:list-avatars"),
+  importAvatar: () => ipcRenderer.invoke("launcher:import-avatar"),
   getState: () => ipcRenderer.invoke("launcher:get-state"),
   onState: (callback) => subscribe("launcher:state", callback),
   onLogs: (callback) => {

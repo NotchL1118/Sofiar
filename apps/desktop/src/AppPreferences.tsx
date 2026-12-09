@@ -1,15 +1,80 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
-import { ChevronRight, FolderOpen, Terminal } from "lucide-react"
-import { SegmentedControl, Switch } from "@sofia/panel/react"
-import type { useStageLayout, useTheme } from "./preferences"
-import type { Launcher } from "./useLauncher"
+import { ChevronRight, FolderOpen, Terminal, Upload } from "lucide-react"
+import { SegmentedControl, Select, Switch } from "@sofia/panel/react"
+import { bubbleDurations, parseOverlayBubbleSeconds, stageLayouts, stageScenes, useOverlayBubbleSeconds, type useStageLayout, type useTheme } from "./preferences"
+import type { AvatarChoice, AvatarPatch, DesktopPresence, Launcher } from "./useLauncher"
 
 export interface AppearanceProps {
   theme: ReturnType<typeof useTheme>
   layout: ReturnType<typeof useStageLayout>
+  launcher: Launcher | null
+  presence: DesktopPresence | null
+  notify: (message: string, error?: boolean) => void
 }
 
-export function Appearance({ theme, layout }: AppearanceProps) {
+function AvatarPreferences({ launcher, presence, notify }: {
+  launcher: Launcher
+  presence: DesktopPresence
+  notify: AppearanceProps["notify"]
+}) {
+  const [avatars, setAvatars] = useState<AvatarChoice[]>([])
+  const [overlayBubbleSeconds, setOverlayBubbleSeconds] = useOverlayBubbleSeconds()
+  const [importing, setImporting] = useState(false)
+  const { listAvatars, importAvatar } = launcher
+  const report = (error: Error) => notify(error.message, true)
+  useEffect(() => {
+    let current = true
+    void listAvatars().then(list => { if (current) setAvatars(list) }, err => { if (current) notify(err.message, true) })
+    return () => { current = false }
+  }, [listAvatars, notify])
+  const update = (patch: AvatarPatch) => launcher.updateAvatarState(patch).catch(report)
+  async function importModel() {
+    setImporting(true)
+    try {
+      const result = await importAvatar()
+      if (result) setAvatars(result.avatars)
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "导入 VRM 失败", true)
+    } finally {
+      setImporting(false)
+    }
+  }
+  return <section><h2>形象与桌宠</h2><div className="panel">
+    <div className="preference-row"><span>形象模型</span>
+      <div className="avatar-choices">
+        <Select label="形象模型" value={presence.avatarId} options={avatars.map(({ id, label }) => ({ value: id, label }))}
+          onChange={avatarId => update({ avatarId })} />
+        <button className="btn" disabled={importing} onClick={importModel}><Upload size={14} />导入 VRM…</button>
+      </div>
+      <p className="avatar-credit">内置形象基于 VRoid Studio AvatarSample_A（© pixiv Inc.），15 个骨骼动作采用 CC0 1.0。</p>
+    </div>
+    <div className="preference-row"><span>关闭主窗口时切换为桌宠模式</span>
+      <Switch label="关闭主窗口时切换为桌宠模式" checked={presence.closeToOverlay} onChange={closeToOverlay => update({ closeToOverlay })} />
+    </div>
+    <div className="preference-row"><span>桌宠尺寸</span>
+      <SegmentedControl label="桌宠尺寸" value={presence.overlayScale} onChange={overlayScale => update({ overlayScale })}
+        options={[{ value: "sm", label: "小" }, { value: "md", label: "标准" }, { value: "lg", label: "大" }]} />
+    </div>
+    <div className="preference-row"><span>气泡停留时长</span>
+      <SegmentedControl label="气泡停留时长" value={String(overlayBubbleSeconds)}
+        options={bubbleDurations.map(seconds => ({ value: String(seconds), label: seconds ? `${seconds} 秒` : "常驻" }))}
+        onChange={value => setOverlayBubbleSeconds(parseOverlayBubbleSeconds(value))} />
+    </div>
+    <div className="preference-row"><div><strong>专注勿扰</strong><p>暂停桌宠气泡与触碰唤醒</p></div>
+      <Switch label="专注勿扰" checked={presence.dnd} onChange={dnd => update({ dnd })} />
+    </div>
+    <div className="preference-row"><span>全局唤起快捷键</span>
+      <SegmentedControl label="全局唤起快捷键" value={presence.shortcut} onChange={shortcut => update({ shortcut })}
+        options={[{ value: "CommandOrControl+Shift+S", label: "⌘⇧S" }, { value: "Alt+Space", label: "⌥Space" }, { value: "", label: "关闭" }]} />
+    </div>
+    <div className="preference-row avatar-actions">
+      <button className="btn" onClick={() => launcher.resetOverlayPosition().catch(report)}>重置桌宠位置</button>
+      <button className="btn btn-primary" onClick={() => launcher.setPresenceMode("overlay").catch(report)}>立即切换至桌宠模式</button>
+    </div>
+  </div></section>
+}
+
+export function Appearance({ theme, layout, launcher, presence, notify }: AppearanceProps) {
   return <div className="app-preferences">
     <h1>外观</h1>
     <section><h2>界面</h2><div className="panel preference-row">
@@ -19,14 +84,17 @@ export function Appearance({ theme, layout }: AppearanceProps) {
       ]} />
     </div></section>
     <section><h2>陪伴舞台</h2><div className="panel">
-      <div className="preference-row"><span>舞台位置</span>
-        <SegmentedControl label="舞台位置" value={layout.stageSide} onChange={layout.setStageSide}
-          options={[{ value: "left", label: "左侧" }, { value: "right", label: "右侧" }]} />
+      <div className="preference-row"><span>布局</span>
+        <SegmentedControl label="布局" value={layout.stageLayout} onChange={layout.setStageLayout} options={stageLayouts} />
       </div>
-      <div className="preference-row"><span>展开陪伴舞台</span>
-        <Switch label="展开陪伴舞台" checked={!layout.collapsed} onChange={layout.toggle} />
+      <div className="preference-row"><span>场景</span>
+        <SegmentedControl label="场景" value={layout.stageScene} onChange={layout.setStageScene} options={stageScenes} />
       </div>
+      <fieldset className="preference-row" disabled={layout.narrow}><span>显示舞台</span>
+        <Switch label="显示舞台" checked={!layout.collapsed} onChange={layout.toggle} />
+      </fieldset>
     </div></section>
+    {launcher && presence && <AvatarPreferences launcher={launcher} presence={presence} notify={notify} />}
   </div>
 }
 

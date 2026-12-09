@@ -2,6 +2,31 @@ import { useEffect, useState } from "react"
 import type { ExtensionInfo, SofiaConfig } from "../../../packages/core/src/types"
 import type { getCatalog } from "../../../packages/ext-desktop/src/catalog"
 import type { listSecrets } from "../../../packages/ext-desktop/src/home-files"
+import type { AvatarPresence, PresenceMode } from "./protocol"
+
+export interface AvatarChoice {
+  id: string
+  label: string
+  modelUrl: string
+}
+
+export interface DesktopPresence extends AvatarPresence {
+  avatarId: string
+  modelUrl: string
+  overlayScale: "sm" | "md" | "lg"
+  closeToOverlay: boolean
+  shortcut: string
+  snappedEdge: "left" | "right" | "bottom" | null
+}
+
+export type AvatarPatch = Partial<Pick<DesktopPresence,
+  "emotion" | "blush" | "posture" | "dnd" | "avatarId" | "overlayScale" | "closeToOverlay" | "shortcut">>
+
+export interface OverlayDrag {
+  phase: "start" | "move" | "end"
+  screenX: number
+  screenY: number
+}
 
 export interface LauncherState {
   home: string
@@ -19,6 +44,16 @@ export interface LauncherState {
 }
 
 export interface SofiaLauncherAPI {
+  getPresence(): Promise<DesktopPresence>
+  onPresence(callback: (presence: DesktopPresence) => void): () => void
+  setPresenceMode(mode: PresenceMode): Promise<void>
+  updateAvatarState(patch: AvatarPatch): Promise<void>
+  resetOverlayPosition(): Promise<void>
+  setOverlayHit(hit: boolean): void
+  dragOverlay(drag: OverlayDrag): void
+  onQuickReply(callback: () => void): () => void
+  listAvatars(): Promise<AvatarChoice[]>
+  importAvatar(): Promise<{ avatars: AvatarChoice[]; id: string } | null>
   getState(): Promise<LauncherState>
   onState(callback: (state: LauncherState) => void): () => void
   onLogs(callback: (lines: string[]) => void): () => void
@@ -42,6 +77,30 @@ export interface SofiaLauncherAPI {
 }
 
 export type Launcher = LauncherState & SofiaLauncherAPI
+
+const browserPresence: DesktopPresence = {
+  mode: "stage", emotion: "neutral", posture: "idle", blush: false, dnd: false,
+  avatarId: "builtin", modelUrl: "./assets/avatar/model.vrm", overlayScale: "md",
+  closeToOverlay: true, shortcut: "", snappedEdge: null,
+}
+
+export function usePresence(): DesktopPresence | null {
+  const [presence, setPresence] = useState<DesktopPresence | null>(() => window.sofiaLauncher ? null : browserPresence)
+  useEffect(() => {
+    const api = window.sofiaLauncher
+    if (!api) return
+    let awaitingSnapshot = true
+    const unsubscribe = api.onPresence(next => {
+      awaitingSnapshot = false
+      setPresence(next)
+    })
+    void api.getPresence().then(next => {
+      if (awaitingSnapshot) setPresence(next)
+    })
+    return () => { awaitingSnapshot = false; unsubscribe() }
+  }, [])
+  return presence
+}
 
 export function useLauncher(): Launcher | null {
   const [launcher, setLauncher] = useState<Launcher | null>(null)

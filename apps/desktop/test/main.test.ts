@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events"
-import { mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { createRequire, Module } from "node:module"
 import { tmpdir } from "node:os"
 import { basename, join } from "node:path"
@@ -10,6 +10,8 @@ const require = createRequire(import.meta.url)
 
 interface MenuItem {
   label?: string
+  enabled?: boolean
+  checked?: boolean
   accelerator?: string
   click?: () => void | Promise<void>
   submenu?: MenuItem[]
@@ -27,14 +29,31 @@ function emitCancelable(emitter: EventEmitter, name: string) {
   return preventDefault
 }
 
-async function launch(trayAvailable = true) {
+type Bounds = { x: number; y: number; width: number; height: number }
+const workArea = { x: 0, y: 24, width: 1280, height: 800 }
+
+function mockWindow(options: Partial<Bounds> = {}) {
+  let bounds = { x: options.x ?? 5, y: options.y ?? 8, width: options.width ?? 900, height: options.height ?? 650 }
+  return Object.assign(new EventEmitter(), {
+    isDestroyed: vi.fn(() => false), destroy: vi.fn(), isFocused: vi.fn(() => true),
+    getNormalBounds: () => bounds, getBounds: () => bounds, setBounds: vi.fn((next: Bounds) => { bounds = next }),
+    isMinimized: vi.fn(() => false), restore: vi.fn(), show: vi.fn(), showInactive: vi.fn(), hide: vi.fn(), focus: vi.fn(),
+    isFullScreen: vi.fn(() => false), setFullScreen: vi.fn(), setMenuBarVisibility: vi.fn(),
+    setAlwaysOnTop: vi.fn(), setIgnoreMouseEvents: vi.fn(), setVisibleOnAllWorkspaces: vi.fn(),
+    loadFile: vi.fn(), webContents: Object.assign(new EventEmitter(), { mainFrame: {}, setWindowOpenHandler: vi.fn(), send: vi.fn() }),
+  })
+}
+
+async function launch(trayAvailable = true, prefs: Record<string, unknown> = {}, savedBounds = {}, platform = "darwin") {
   const home = mkdtempSync(join(tmpdir(), "sofia-desktop-main-"))
+  writeFileSync(join(home, "preferences.json"), JSON.stringify(prefs))
+  writeFileSync(join(home, "window-state.json"), JSON.stringify(savedBounds))
   onTestFinished(() => rmSync(home, { recursive: true, force: true }))
   vi.stubEnv("SOFIA_HOME", home)
   vi.stubEnv("SOFIA_DESKTOP_SMOKE", undefined)
   vi.stubEnv("SOFIA_DESKTOP_DEV_URL", undefined)
   const daemon = {
-    boot: vi.fn(), onChange: vi.fn(), stop: vi.fn(async () => {}),
+    boot: vi.fn(), onChange: vi.fn(), setAutoStart: vi.fn(), stop: vi.fn(async () => {}),
     getState: () => ({ home, status: "running", mode: "managed", desktopUrl: "ws://localhost" }),
   }
   vi.spyOn(require("../daemon-manager.cjs"), "createDaemonManager").mockReturnValue(daemon)
@@ -53,22 +72,28 @@ async function launch(trayAvailable = true) {
       if (!emitCancelable(app, "before-quit").mock.calls.length) app.emit("will-quit")
     }),
   })
-  const win = Object.assign(new EventEmitter(), {
-    isDestroyed: () => false, getNormalBounds: () => ({ x: 5, y: 8, width: 900, height: 650 }),
-    isMinimized: vi.fn(() => false), restore: vi.fn(), show: vi.fn(), hide: vi.fn(), focus: vi.fn(),
-    isFullScreen: vi.fn(() => false), setFullScreen: vi.fn(), setMenuBarVisibility: vi.fn(),
-    loadFile: vi.fn(), webContents: Object.assign(new EventEmitter(), { setWindowOpenHandler: vi.fn(), send: vi.fn() }),
+  const windows: ReturnType<typeof mockWindow>[] = []
+  const BrowserWindow = vi.fn(function (options: Bounds) {
+    const window = mockWindow(options)
+    windows.push(window)
+    return window
+  })
+  const globalShortcut = { register: vi.fn((_key: string, _callback: () => Promise<void>) => true), unregister: vi.fn() }
+  const dialog = { showOpenDialog: vi.fn() }
+  const screen = { getPrimaryDisplay: () => ({ workArea }), getDisplayMatching: vi.fn(() => ({ workArea })) }
+  const handlers = new Map<string, (event: { senderFrame: object }, ...args: unknown[]) => unknown>()
+  const ipcMain = Object.assign(new EventEmitter(), {
+    handle: (channel: string, action: (event: { senderFrame: object }, ...args: unknown[]) => unknown) => handlers.set(channel, action),
   })
   const tray = { destroy: vi.fn(), setToolTip: vi.fn(), setContextMenu: vi.fn<(menu: MenuItem[]) => void>() }
   const powerMonitor = new EventEmitter()
   const appIcon = { isEmpty: () => false }
   const Menu = { buildFromTemplate: (items: MenuItem[]) => items, setApplicationMenu: vi.fn<(menu: MenuItem[]) => void>() }
   const electron = {
-    app, powerMonitor, Menu,
-    BrowserWindow: vi.fn(function () { return win }),
+    app, powerMonitor, Menu, BrowserWindow, screen, globalShortcut, dialog, ipcMain,
     Tray: vi.fn(function () { return tray }),
     nativeImage: { createFromPath: (file: string) => basename(file) === "icon.png" ? appIcon : { isEmpty: () => !trayAvailable } },
-    ipcMain: { handle: vi.fn(), on: vi.fn() }, protocol: { registerSchemesAsPrivileged: vi.fn(), handle: vi.fn() },
+    protocol: { registerSchemesAsPrivileged: vi.fn(), handle: vi.fn() },
   }
 
   const electronId = require.resolve("electron")
@@ -91,17 +116,22 @@ async function launch(trayAvailable = true) {
       }
     })
   }
-  const platform = process.platform
-  Object.defineProperty(process, "platform", { value: "darwin" })
+  const originalPlatform = process.platform
+  Object.defineProperty(process, "platform", { value: platform })
   try {
     require(mainId)
   } finally {
-    Object.defineProperty(process, "platform", { value: platform })
+    Object.defineProperty(process, "platform", { value: originalPlatform })
   }
   await setImmediate()
   expect(app.exit).not.toHaveBeenCalled()
+  const win = windows[0]!
+  function invoke(channel: string, ...args: unknown[]) {
+    return handlers.get("launcher:" + channel)!({ senderFrame: win.webContents.mainFrame }, ...args)
+  }
   return {
-    app, appIcon, appMenu: Menu.setApplicationMenu.mock.lastCall![0], daemon, dock, home, powerMonitor, tray, win,
+    app, appIcon, BrowserWindow, dialog, globalShortcut, invoke, ipcMain, handlers, screen, windows,
+    appMenu: Menu.setApplicationMenu.mock.lastCall?.[0] ?? [], daemon, dock, home, powerMonitor, tray, win,
     trayItem: (label: string) => menuItem(tray.setContextMenu.mock.lastCall![0], label),
   }
 }
@@ -114,7 +144,9 @@ afterEach(() => {
 it("saves the window bounds and hides the window and Dock on close", async () => {
   const { win, dock, home, daemon } = await launch()
   expect(emitCancelable(win, "close")).toHaveBeenCalledOnce()
-  expect(JSON.parse(readFileSync(join(home, "window-state.json"), "utf8"))).toEqual(win.getNormalBounds())
+  expect(JSON.parse(readFileSync(join(home, "window-state.json"), "utf8"))).toEqual({
+    ...win.getNormalBounds(), overlay: { x: 944, y: 334, width: 320, height: 490, snappedEdge: null },
+  })
   expect(win.hide).toHaveBeenCalledOnce()
   expect(dock.hide).toHaveBeenCalledOnce()
   expect(daemon.stop).not.toHaveBeenCalled()
@@ -146,7 +178,8 @@ it.each(["显示 Sofia", "设置…", "activate"])("%s brings back the Dock icon
 })
 
 it.each(["application menu", "tray", "shutdown", "SIGTERM"])("waits for daemon shutdown before quitting via %s", async action => {
-  const { app, appMenu, daemon, powerMonitor, tray, trayItem } = await launch()
+  const { app, appMenu, daemon, globalShortcut, powerMonitor, tray, trayItem, windows } = await launch()
+  await trayItem("桌宠模式").click!()
   const stopped = Promise.withResolvers<void>()
   daemon.stop.mockReturnValue(stopped.promise)
   const willQuit = vi.fn()
@@ -164,11 +197,13 @@ it.each(["application menu", "tray", "shutdown", "SIGTERM"])("waits for daemon s
     trayItem("退出 Sofia").click!()
   }
   expect(tray.destroy).toHaveBeenCalledOnce()
+  expect(windows[1]!.destroy).toHaveBeenCalledOnce()
   expect(daemon.stop).toHaveBeenCalledOnce()
   expect(willQuit).not.toHaveBeenCalled()
   stopped.resolve()
   await setImmediate()
   expect(willQuit).toHaveBeenCalledOnce()
+  expect(globalShortcut.unregister).toHaveBeenCalledWith("CommandOrControl+Shift+S")
 })
 
 it("leaves the Dock available on close and honors Dock Quit when the tray icon is missing", async () => {
@@ -193,6 +228,7 @@ it.each([false, true])("defers hiding until fullscreen exits (reopened: %s)", as
   expect(dock.hide).not.toHaveBeenCalled()
   if (reopened) app.emit("activate")
   win.emit("leave-full-screen")
+  await setImmediate()
   expect(win.hide).toHaveBeenCalledTimes(reopened ? 0 : 1)
   expect(dock.hide).toHaveBeenCalledTimes(reopened ? 0 : 1)
 })
@@ -211,4 +247,150 @@ it("keeps the window hidden when Quit Sofia interrupts a pending restore", async
   expect(win.show).not.toHaveBeenCalled()
   expect(app.focus).not.toHaveBeenCalled()
   expect(win.focus).not.toHaveBeenCalled()
+})
+
+it("creates one transparent, initially click-through Overlay after close, restoring Stage on demand", async () => {
+  const { win, windows, BrowserWindow, trayItem, invoke } = await launch()
+  expect(windows).toHaveLength(1)
+  emitCancelable(win, "close")
+  await setImmediate()
+  const overlay = windows[1]!
+  expect(BrowserWindow.mock.calls[1]?.[0]).toMatchObject({
+    x: 944, y: 334, width: 320, height: 490, frame: false, transparent: true, hasShadow: false,
+    resizable: false, skipTaskbar: true, show: false, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
+  })
+  expect(overlay.setAlwaysOnTop).toHaveBeenCalledWith(true, "floating")
+  expect(overlay.setVisibleOnAllWorkspaces).toHaveBeenCalledWith(true, expect.objectContaining({ visibleOnFullScreen: true }))
+  expect(overlay.setIgnoreMouseEvents).toHaveBeenCalledExactlyOnceWith(true, { forward: true })
+  expect(overlay.loadFile).toHaveBeenCalledWith(expect.any(String), { query: { mode: "overlay", url: "ws://localhost" } })
+  expect(overlay.showInactive).toHaveBeenCalledOnce()
+  expect(trayItem("桌宠模式").checked).toBe(true)
+  await trayItem("桌宠模式").click!()
+  expect(overlay.hide).toHaveBeenCalledOnce()
+  expect(win.focus).toHaveBeenCalledOnce()
+  await invoke("set-presence-mode", "overlay")
+  expect(windows).toHaveLength(2)
+  expect(overlay.showInactive).toHaveBeenCalledTimes(2)
+})
+
+it("uses the close preference, keeps the last visible mode on hide and shares avatar state with both windows", async () => {
+  const { home, invoke, win, windows, handlers, trayItem } = await launch(true, { autoStart: true, closeToOverlay: false })
+  emitCancelable(win, "close")
+  expect(invoke("get-presence")).toMatchObject({ mode: "hidden", closeToOverlay: false })
+  expect(windows).toHaveLength(1)
+  expect(trayItem("隐藏形象").enabled).toBe(false)
+  await trayItem("桌宠模式").click!()
+  const frame = { senderFrame: windows[1]!.webContents.mainFrame }
+  await handlers.get("launcher:update-avatar-state")!(frame, { blush: true, emotion: "happy", posture: "peek" })
+  await trayItem("专注勿扰").click!()
+  await trayItem("隐藏形象").click!()
+  expect(trayItem("专注勿扰").checked).toBe(true)
+  expect(handlers.get("launcher:get-presence")!(frame)).toMatchObject({
+    mode: "hidden", dnd: true, emotion: "happy", posture: "peek", blush: true,
+  })
+  expect(win.webContents.send.mock.lastCall).toEqual(windows[1]!.webContents.send.mock.lastCall)
+  const persisted = () => JSON.parse(readFileSync(join(home, "preferences.json"), "utf8"))
+  expect(persisted()).toEqual({ autoStart: true, closeToOverlay: false, dnd: true, lastVisibleMode: "overlay",
+    avatarId: "builtin", shortcut: "CommandOrControl+Shift+S", overlayScale: "md" })
+  await invoke("set-auto-start", false)
+  expect(persisted().dnd).toBe(true)
+  expect(() => handlers.get("launcher:get-presence")!({ senderFrame: {} })).toThrow("Launcher unavailable")
+})
+
+it("clamps drag to the working display, persists snapped bounds, scales and resets position", async () => {
+  const { invoke, ipcMain, windows, home, screen } = await launch()
+  await invoke("set-presence-mode", "overlay")
+  const overlay = windows[1]!
+  const frame = { senderFrame: overlay.webContents.mainFrame }
+  ipcMain.emit("launcher:overlay-hit", { senderFrame: {} }, true)
+  expect(overlay.setIgnoreMouseEvents).toHaveBeenCalledTimes(1)
+  ipcMain.emit("launcher:overlay-hit", frame, true)
+  expect(overlay.setIgnoreMouseEvents.mock.lastCall).toEqual([false, { forward: true }])
+  const move = (phase: string, screenX: number, screenY: number) =>
+    ipcMain.emit("launcher:drag-overlay", frame, { phase, screenX, screenY })
+  move("start", 1100, 805)
+  move("move", 160, 625)
+  expect(overlay.getBounds()).toMatchObject({ x: 0, y: 154 })
+  expect(invoke("get-presence")).toMatchObject({ snappedEdge: "left" })
+  move("end", 160, 625)
+  expect(invoke("get-presence")).toMatchObject({ snappedEdge: "left" })
+  const state = JSON.parse(readFileSync(join(home, "window-state.json"), "utf8"))
+  expect(state.overlay).toEqual({ x: 0, y: 154, width: 320, height: 490, snappedEdge: "left" })
+  expect(state.width).toBe(900)
+  await invoke("update-avatar-state", { overlayScale: "lg" })
+  expect(overlay.getBounds()).toMatchObject({ x: 0, y: 154, width: 380, height: 560 })
+  move("start", 0, 154)
+  move("end", 1800, 1200)
+  expect(overlay.getBounds()).toMatchObject({ x: 900, y: 264 })
+  expect(invoke("get-presence")).toMatchObject({ snappedEdge: "right" })
+  move("start", 900, 264)
+  move("end", 500, 260)
+  expect(overlay.getBounds()).toMatchObject({ x: 500, y: 264 })
+  expect(invoke("get-presence")).toMatchObject({ snappedEdge: "bottom" })
+  expect(screen.getDisplayMatching).toHaveBeenCalled()
+  await invoke("reset-overlay-position")
+  expect(overlay.getBounds()).toMatchObject({ x: 884, y: 264 })
+  expect(invoke("get-presence")).toMatchObject({ snappedEdge: null })
+})
+
+it("restores saved Overlay and main bounds, ignoring an unavailable display", async () => {
+  const { win, windows, invoke } = await launch(true, { lastVisibleMode: "overlay", overlayScale: "sm" }, {
+    x: -5000, y: -3950, width: 940, height: 700,
+    overlay: { x: 8750, y: -5000, width: 260, height: 370, snappedEdge: "right" },
+  })
+  expect(win.getNormalBounds()).toEqual({ x: 0, y: 24, width: 940, height: 700 })
+  expect(windows[1]!.getBounds()).toEqual({ x: 1020, y: 24, width: 260, height: 420 })
+  expect(invoke("get-presence")).toMatchObject({ mode: "overlay", snappedEdge: "right" })
+})
+
+it("routes the global shortcut by mode and retains a working registration on conflicts", async () => {
+  const { win, windows, invoke, globalShortcut } = await launch()
+  const [initial, press] = globalShortcut.register.mock.calls[0]!
+  expect(initial).toBe("CommandOrControl+Shift+S")
+  win.isFocused.mockReturnValueOnce(false)
+  await press()
+  expect(win.focus).toHaveBeenCalledOnce()
+  await press()
+  expect(invoke("get-presence")).toMatchObject({ mode: "overlay" })
+  await press()
+  expect(windows[1]!.focus).toHaveBeenCalledOnce()
+  expect(windows[1]!.webContents.send.mock.lastCall).toEqual(["launcher:quick-reply"])
+  await invoke("set-presence-mode", "hidden")
+  await press()
+  expect(invoke("get-presence")).toMatchObject({ mode: "overlay" })
+  globalShortcut.register.mockReturnValueOnce(false)
+  await expect(invoke("update-avatar-state", { shortcut: "Ctrl+K" })).rejects.toThrow()
+  expect(invoke("get-presence")).toMatchObject({ shortcut: initial })
+  await invoke("update-avatar-state", { shortcut: "Alt+S" })
+  expect(globalShortcut.unregister).toHaveBeenCalledWith(initial)
+  await invoke("update-avatar-state", { shortcut: "" })
+  expect(globalShortcut.unregister).toHaveBeenCalledWith("Alt+S")
+})
+
+it("imports a selected VRM, updates both the list and selected model, and leaves cancellation intact", async () => {
+  const { home, invoke, dialog } = await launch()
+  dialog.showOpenDialog.mockResolvedValueOnce({ canceled: true, filePaths: [] })
+  expect(await invoke("import-avatar")).toBeNull()
+  writeFileSync(join(home, "星 衣.vrm"), "avatar")
+  dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: [join(home, "星 衣.vrm")] })
+  const modelUrl = "sofia-asset://avatars/" + encodeURIComponent("星 衣.vrm")
+  const result = await invoke("import-avatar")
+  expect(result).toMatchObject({ id: "file:星 衣.vrm", avatars: [{ id: "builtin" }, { label: "星 衣", modelUrl }] })
+  expect(invoke("get-presence")).toMatchObject({ avatarId: "file:星 衣.vrm", modelUrl })
+  expect(JSON.parse(readFileSync(join(home, "preferences.json"), "utf8")).avatarId).toBe("file:星 衣.vrm")
+  expect(readFileSync(join(home, "avatars", "星 衣.vrm"), "utf8")).toBe("avatar")
+  await expect(invoke("update-avatar-state", { avatarId: "dir:missing" })).rejects.toThrow()
+})
+
+it("restores a hidden window from the non-macOS tray and quits both windows when Stage closes", async () => {
+  const { win, daemon, invoke, windows, trayItem } = await launch(true, {}, {}, "win32")
+  await invoke("set-presence-mode", "overlay")
+  await trayItem("隐藏形象").click!()
+  expect(invoke("get-presence")).toMatchObject({ mode: "hidden" })
+  await trayItem("显示 Sofia").click!()
+  expect(win.show).toHaveBeenCalledOnce()
+  expect(windows[1]!.hide).toHaveBeenCalled()
+  emitCancelable(win, "close")
+  expect(windows[1]!.destroy).toHaveBeenCalledOnce()
+  expect(daemon.stop).toHaveBeenCalledOnce()
 })

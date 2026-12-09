@@ -4,10 +4,64 @@ from math import cos, pi, sin
 import numpy as np
 from PIL import Image
 
-from wardrobe import Surface, unit
 
 
 TAU = 2 * pi
+
+
+def unit(v):
+    a = np.array(v, dtype=float)
+    return a/max(1e-10, np.linalg.norm(a))
+
+
+
+class Surface:
+    def __init__(self, g, name):
+        self.g, self.name = g, name
+        self.p, self.uv, self.skin, self.tris = [], [], [], []
+        self.mesh, = (m for m in g.j['meshes'] if m['name'] == name)
+        self.primitive, = self.mesh['primitives']
+        self.joints = g.j['skins'][0]['joints']
+
+    def pt(self, point, uv, weights):
+        self.p.append(point)
+        self.uv.append(uv)
+        self.skin.append(weights)
+        return len(self.p)-1
+
+    def quad(self, a, b, c, d, reverse=False):
+        self.tris.extend([(a, c, b), (a, d, c)] if reverse else [(a, b, c), (a, c, d)])
+
+    def store(self, material):
+        g = self.g
+        pos = np.array(self.p)
+        tris = np.array(self.tris)
+        normals = np.zeros(pos.shape)
+        pn = np.cross(pos[tris[:, 1]]-pos[tris[:, 0]], pos[tris[:, 2]]-pos[tris[:, 0]])
+        for k in range(3):
+            np.add.at(normals, tris[:, k], pn)
+        # Smooth the duplicate vertices on UV seams.
+        loc, rev = np.unique(pos.round(6), axis=0, return_inverse=True)
+        smooth = np.zeros(loc.shape)
+        np.add.at(smooth, rev, normals)
+        smooth /= np.maximum(np.linalg.norm(smooth, axis=1)[:, None], 1e-12)
+        normals = smooth[rev]
+        empty = np.linalg.norm(normals, axis=1) < .1
+        normals[empty] = [0, 1, 0]
+        js = np.zeros((len(pos), 4), 'uint16')
+        ws = np.zeros((len(pos), 4))
+        for i, weights in enumerate(self.skin):
+            for k, (joint, weight) in enumerate(sorted(weights.items(), key=lambda x: -x[1])[:4]):
+                js[i, k] = self.joints.index(joint)
+                ws[i, k] = weight
+        ws /= ws.sum(axis=1)[:, None]
+        js[ws.astype('float32') == 0] = 0
+        used, indices = np.unique(tris.ravel(), return_inverse=True)
+        for name, values in [('POSITION', pos), ('NORMAL', normals), ('TEXCOORD_0', np.asarray(self.uv)),
+                             ('JOINTS_0', js), ('WEIGHTS_0', ws)]:
+            g.replace_accessor(self.primitive['attributes'][name], values[used])
+        g.replace_accessor(self.primitive['indices'], indices)
+        self.primitive['material'] = material
 
 
 class Pattern:
@@ -112,7 +166,12 @@ def color(g, name, rgb, shade, outline=0):
     def linear(channels):
         srgb = np.array(channels) / 255.
         return np.where(srgb <= .04045, srgb/12.92, ((srgb+.055)/1.055)**2.4).tolist()
-    return g.material(name, linear(rgb), linear(shade), outline=outline)
+    index, material = g.named_material(name)
+    material['pbrMetallicRoughness']['baseColorFactor'] = [*linear(rgb), 1]
+    toon = material['extensions']['VRMC_materials_mtoon']
+    toon.update(shadeColorFactor=linear(shade), outlineWidthFactor=outline,
+                outlineWidthMode='worldCoordinates' if outline else 'none')
+    return index
 
 
 def collar(g, torso, binding, crew, ivory, ecru, gold):
@@ -213,9 +272,9 @@ def silk_texture(g):
     rgb = np.array([136,42,64]) + (folds*ridge)[:,:,None]*[42,22,24]
     rgb -= (folds*valley)[:,:,None]*[32,15,17]
     rgb += turn[:,:,None]*[16,10,8] + weave[:,:,None]
-    texture = g.texture('Sofia • woven garnet bow folds',
-                        Image.fromarray(np.clip(rgb,0,255).round().astype('uint8')))
-    return g.material('Sofia • garnet silk loop faces', [1.,1.,1.], [.85,.70,.75], texture, .00014)
+    material, _ = g.named_material('Sofia • garnet silk loop faces')
+    g.replace_base_color_image(material, Image.fromarray(np.clip(rgb,0,255).round().astype('uint8')))
+    return material
 
 
 def amber_highlight(g, center, weights, rx, ry, slope):
@@ -351,7 +410,7 @@ def petticoat(g, skirt, ivory, ecru):
     hem.store(ecru)
 
 
-def add_evening_trim(g):
+def rebuild_evening_trim(g):
     torso = Pattern(g, 'Sofia • seamless relaxed-shoulder pullover')
     skirt = Pattern(g, 'Sofia • six-gore denim skirt')
     band = Pattern(g, 'Sofia • ribbed waistband')

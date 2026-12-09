@@ -99,12 +99,30 @@ describe("desktop chat state", () => {
     const frame = parseServerFrame('{"type":"reply_end","text":"hi"}')
     expect(frame).toMatchObject({ type: "reply_end", text: "hi", at: expect.any(Number) })
     if (frame) expect(chatReducer(initialChatState, frame).runState).toBe("idle")
-    expect(parseServerFrame('{"type":"motion","name":"jump"}')).toEqual({ type: "motion", name: "jump" })
     for (const invalid of [null, "oops", {}, { type: "run_state", status: "?" }, { type: "reply_delta", text: "旧版增量" },
       { type: "user_message", item: { ...item(7, "时间"), role: "me", at: 9e15 } },
       { ...history, items: [{ ...item(7, "无效标记"), proactive: "true" }] },
       { type: "history", reset: true, hasMore: false, items: [{ ...item(7, "图"), images: [{ data: "", mimeType: "text/html" }] }] }]) {
       expect(parseServerFrame(invalid)).toBeNull()
     }
+  })
+
+  it("accepts independent and bundled Cue dimensions, including clearing blush", () => {
+    for (const cue of [
+      { emotion: "shy", blush: true, posture: "crossed_arms", gesture: "wave", gaze: "away", distance: "close" },
+      { blush: false }, { gaze: "owner" }, { gaze: "chat" }, { gaze: "down" }, { distance: "far" }, { distance: "normal" },
+      { emotion: "custom_expression" },
+    ]) {
+      const frame = { type: "cue", cue }
+      expect(parseServerFrame(JSON.stringify(frame))).toEqual(frame)
+    }
+  })
+
+  it("rejects malformed Cues and the retired expression/motion frames", () => {
+    for (const cue of [null, [], {}, { emotion: "" }, { posture: 3 }, { gesture: "a".repeat(65) },
+      { blush: "true" }, { gaze: "left" }, { distance: "near" }, { emotion: "happy", gaze: 2 }, { name: "wave" }]) {
+      expect(parseServerFrame({ type: "cue", cue })).toBeNull()
+    }
+    for (const type of ["expression", "motion"]) expect(parseServerFrame({ type, name: "jump" })).toBeNull()
   })
 })

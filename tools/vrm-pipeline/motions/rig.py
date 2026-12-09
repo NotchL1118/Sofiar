@@ -2,6 +2,7 @@
 from math import atan2, cos, radians, sin, sqrt
 import json
 import struct
+from pathlib import Path
 
 ZERO = (0., 0., 0.)
 IDENTITY = (0., 0., 0., 1.)
@@ -95,43 +96,12 @@ def blend_quaternions(a, b, t):
     return unit(lerp(a, b, t))
 
 
-def reference():
-    parents = {}
-    points = {}
-
-    def bone(name, parent, xyz):
-        parents[name] = parent
-        points[name] = xyz
-
-    bone("hips", None, (0, .88, 0))
-    for name, parent, y in (("spine", "hips", 1.01), ("chest", "spine", 1.16),
-                            ("upperChest", "chest", 1.29), ("neck", "upperChest", 1.39),
-                            ("head", "neck", 1.45)):
-        bone(name, parent, (0, y, 0))
-    for side, s in (("left", 1), ("right", -1)):
-        def limb(name, parent, x, y, z=0):
-            bone(side + name, parent, (s*x, y, z))
-        limb("Eye", "head", .034, 1.54, .08)
-        limb("Shoulder", "upperChest", .058, 1.337)
-        limb("UpperArm", side+"Shoulder", .167, 1.35)
-        limb("LowerArm", side+"UpperArm", .422, 1.35)
-        limb("Hand", side+"LowerArm", .655, 1.35)
-        limb("UpperLeg", "hips", .08, .855)
-        limb("LowerLeg", side+"UpperLeg", .08, .47)
-        limb("Foot", side+"LowerLeg", .08, .09)
-        limb("Toes", side+"Foot", .08, .034, .132)
-        for digit, z, size in (("Index", .027, 1), ("Middle", .008, 1.09),
-                               ("Ring", -.012, 1.01), ("Little", -.03, .83)):
-            parent = side+"Hand"
-            for phalanx, x in (("Proximal", .072), ("Intermediate", .106), ("Distal", .128)):
-                limb(digit + phalanx, parent, .655 + x*size, 1.35, z)
-                parent = side+digit+phalanx
-        parent = side+"Hand"
-        for phalanx, x, z in (("Metacarpal", .028, .021), ("Proximal", .049, .042),
-                              ("Distal", .064, .057)):
-            limb("Thumb"+phalanx, parent, .655+x, 1.35, z)
-            parent = side+"Thumb"+phalanx
-    return parents, points
+# Each row defines a bone, its parent and its local bind offset in metres.
+# The shared authoring rig gives the eight body clips a stable retargeting basis.
+with Path(__file__).with_name('authoring_rig.json').open(encoding='utf-8') as rig_file:
+    authoring_joints = json.load(rig_file)
+HUMAN_PARENTS = {name: parent for name, parent, *_ in authoring_joints}
+BODY_BIND_OFFSETS = {name: offset for name, _, *offset in authoring_joints}
 
 
 def model_reference(path):
@@ -169,8 +139,7 @@ def model_reference(path):
 
     for root in doc['scenes'][doc.get('scene', 0)]['nodes']:
         visit(root, ZERO, IDENTITY, 1.)
-    parents, _ = reference()
-    return parents, {name: points[mapping[name]['node']] for name in parents}
+    return HUMAN_PARENTS, {name: points[mapping[name]['node']] for name in HUMAN_PARENTS}
 
 
 def pose_fk(parents, rest, pose):
@@ -184,3 +153,31 @@ def pose_fk(parents, rest, pose):
         positions[name] = add(positions[parent], rotate(rotations[parent], sub(rest[name], rest[parent])))
         rotations[name] = product(rotations[parent], pose.get(name, IDENTITY))
     return positions, rotations
+
+
+def solve_arm(rest, pose, side, shoulder, wrist, elbow_pole, hand_rotation):
+    """Two-bone IK in the moving shoulder frame; spread forearm twist toward the palm."""
+    upper, lower, hand = (side + b for b in ('UpperArm', 'LowerArm', 'Hand'))
+    a = sub(rest[lower], rest[upper])
+    b = sub(rest[hand], rest[lower])
+    upper_len, lower_len = norm(a), norm(b)
+    axis = unit(wrist)
+    dist = min(upper_len + lower_len - 0.001, max(abs(upper_len - lower_len) + 0.001, norm(wrist)))
+    wrist = mul(axis, dist)
+    along = (upper_len**2 - lower_len**2 + dist**2)/(2*dist)
+    offset = sqrt(max(0., upper_len**2 - along**2))
+    elbow = add(mul(axis, along), mul(unit(project(elbow_pole, axis)), offset))
+    forearm = sub(wrist, elbow)
+    upper_q = frame(a, FORWARD, elbow, forearm)
+    # The reference direction at the elbow remains in the same hinge plane.
+    lower_q = frame(b, FORWARD, forearm, mul(elbow, -1))
+    axis = unit(forearm)
+    old_normal = unit(project(rotate(lower_q, PALM), axis))
+    new_normal = project(rotate(hand_rotation, PALM), axis)
+    if norm(new_normal) > .15:
+        new_normal = unit(new_normal)
+        twist = atan2(dot(axis, cross(old_normal, new_normal)), dot(old_normal, new_normal))
+        lower_q = product(rotation(axis, .62 * twist), lower_q)
+    pose[upper] = product(inverse(shoulder), upper_q)
+    pose[lower] = product(inverse(upper_q), lower_q)
+    pose[hand] = product(inverse(lower_q), hand_rotation)

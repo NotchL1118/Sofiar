@@ -21,6 +21,10 @@ interface Position {
 // Snapshot the actual viewport immediately before React inserts a history page.
 class ScrollViewport extends Component<ScrollProps, Record<string, never>, Position> {
   private viewport = createRef<HTMLDivElement>()
+  componentDidMount() {
+    const el = this.viewport.current!
+    el.scrollTop = el.scrollHeight
+  }
   getSnapshotBeforeUpdate(previous: ScrollProps): Position {
     const el = this.viewport.current!
     const page = previous.historyUpdate !== this.props.historyUpdate && !this.props.historyUpdate.reset
@@ -73,16 +77,21 @@ const Bubble = memo(function Bubble({ item, preview }: { item: ChatItem; preview
   </article>
 })
 
+export function ChatNotices({ desktop }: { desktop: ReturnType<typeof useDesktop> }) {
+  const { chat, connection, retry } = desktop
+  return <>
+    {chat.silenced && <p role="status" className="silence-note">Sofia 看到了，这次没有回复</p>}
+    {chat.error && <p role="alert" className="error-note">{chat.error}</p>}
+    {connection === "offline" && <p role="status" className="error-note">连接已断开。<button type="button" onClick={retry}>重新连接</button></p>}
+  </>
+}
+
 export function ChatStream({ desktop, preview }: { desktop: ReturnType<typeof useDesktop>; preview: (image: ChatImage) => void }) {
   const { chat, loadingHistory, connection } = desktop
   const today = day.format(Date.now())
-  const disconnected = connection === "offline"
   return <ScrollViewport historyUpdate={desktop.historyUpdate} loadOlder={desktop.loadOlder}>
     {chat.hasMore && <button type="button" className="history-button" disabled={loadingHistory || connection !== "online"} onClick={desktop.loadOlder}><ChevronUp size={14} />{loadingHistory ? "加载中…" : "加载更早的对话"}</button>}
-    {!chat.items.length && chat.runState === "idle" && <div className="empty-state">
-      <h1>想聊点什么？</h1>
-      <p>从一句问候，或一张照片开始。</p>
-    </div>}
+    {!chat.items.length && chat.runState === "idle" && <p className="empty-state">和 Sofia 打个招呼吧</p>}
     {chat.items.map((item, i) => {
       const label = timeDivider(item.at, chat.items[i - 1], today)
       return <Fragment key={item.optimisticId ?? item.id}>
@@ -93,8 +102,6 @@ export function ChatStream({ desktop, preview }: { desktop: ReturnType<typeof us
     {chat.runState === "thinking" && <div className="message-row her" role="status" aria-label="Sofia 正在思考">
       <div className="message-bubble thinking-bubble"><i /><i /><i /></div>
     </div>}
-    {chat.silenced && <p role="status" className="silence-note">Sofia 看到了，这次没有回复</p>}
-    {chat.error && <p role="alert" className="error-note">{chat.error}</p>}
-    {disconnected && <p role="status" className="error-note">连接已断开。<button type="button" onClick={desktop.retry}>重新连接</button></p>}
+    <ChatNotices desktop={desktop} />
   </ScrollViewport>
 }

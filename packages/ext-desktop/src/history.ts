@@ -3,6 +3,7 @@ import { join } from "node:path"
 import { DatabaseSync } from "node:sqlite"
 import type { AssistantMessage, ToolResultMessage } from "@earendil-works/pi-ai"
 import type { RoomRef, Signal, SofiaAPI, TimelineEntry } from "@sofia/core"
+import { stripLeadingCues } from "./cue.ts"
 import { splitMessages } from "./split.ts"
 
 export const ROOM: RoomRef = { channel: "desktop", id: "desktop:direct:main", label: "桌面", kind: "direct" }
@@ -33,20 +34,25 @@ function project(entry: TimelineEntry): DesktopChatItem[] {
     if (msg.stopReason === "error" || msg.stopReason === "aborted") return []
     const text = msg.content.flatMap((b) => b.type === "text" ? [b.text] : []).join("\n")
     if (text.trim().replace(/^\[+|\]+$/g, "").trim().toUpperCase() === "NO_REPLY") return []
-    return splitMessages(text).map((text, index) => ({ seq, id: `${id}#${index}`, at, role: "her", text }))
+    return splitMessages(text).map((paragraph) => stripLeadingCues(paragraph).trim()).filter(Boolean)
+      .map((text, index) => ({ seq, id: `${id}#${index}`, at, role: "her", text }))
   }
   if (entry.type === "toolResult") {
     const msg = entry.data as ToolResultMessage
     if (msg.toolName !== "desktop_send" || msg.isError) return []
     const details = msg.details as { messages?: unknown } | undefined
     if (!Array.isArray(details?.messages)) return []
-    return details.messages.flatMap((message, index) => {
-      if (typeof message?.text !== "string" || !message.text.trim()) return []
-      return [{
-        seq, id: `${id}#${index}`, at: typeof message.at === "number" ? message.at : at,
-        role: "her", text: message.text, proactive: true,
-      }]
-    })
+    const items: DesktopChatItem[] = []
+    for (const message of details.messages) {
+      if (typeof message?.text !== "string") continue
+      const text = stripLeadingCues(message.text).trim()
+      if (!text) continue
+      items.push({
+        seq, id: `${id}#${items.length}`, at: typeof message.at === "number" ? message.at : at,
+        role: "her", text, proactive: true,
+      })
+    }
+    return items
   }
   return []
 }

@@ -1,6 +1,5 @@
 """Peacock faille, a midnight velvet skirt and original couched gold embroidery."""
 
-from copy import deepcopy
 from math import pi
 
 import numpy as np
@@ -316,23 +315,6 @@ def bodice_texture():
     return image
 
 
-def tint_loafers(g, by_name):
-    # Keep the original loafer's buckle, stitching, alpha and leather shading.
-    # A restrained oxblood cast echoes the grosgrain in the neckline and waist.
-    material = g.j["materials"][by_name["F00_001_01_Shoes_01_CLOTH"]]
-    texture_index = material["pbrMetallicRoughness"]["baseColorTexture"]["index"]
-    image_index = g.j["textures"][texture_index]["source"]
-    pixels = np.asarray(g.image(image_index)).copy()
-    rgb = pixels[:, :, :3].astype("float32")
-    ink = rgb @ np.array([0.25, 0.60, 0.15])
-    leather = np.clip((104.0 - ink) / 54.0, 0.0, 1.0) * np.clip(
-        (rgb[:, :, 0] - rgb[:, :, 2] - 3.0) / 19.0, 0.0, 1.0
-    )
-    tint = np.array([8.0, -3.0, 7.0]) * leather[:, :, None]
-    pixels[:, :, :3] = np.rint(np.clip(rgb + tint, 0, 255)).astype("uint8")
-    g.set_image(image_index, Image.fromarray(pixels))
-
-
 def sleeve_texture():
     size = 1024
     y, x = np.mgrid[:size, :size].astype("float32")
@@ -398,51 +380,12 @@ def cuff_texture():
     return image
 
 
-def style_evening_textiles(g):
-    """Restyle only the prepared Sample A outfit's materials and colour maps."""
-    materials = g.j["materials"]
-    by_name = {m["name"]: i for i, m in enumerate(materials)}
-
-    def replace(old, new, image):
-        material = materials[by_name[old]]
-        material["name"] = new
-        texture_index = material["pbrMetallicRoughness"]["baseColorTexture"]["index"]
-        g.set_image(g.j["textures"][texture_index]["source"], image)
-        toon = material["extensions"]["VRMC_materials_mtoon"]
-        toon.update(shadeColorFactor=[0.76, 0.83, 0.87], shadingToonyFactor=0.60, shadingShiftFactor=-0.1)
-        return material
-
-    replace("Oatmeal knit", "Peacock silk knit • embroidered bodice", bodice_texture())
-    replace("Oatmeal knit • gathered sleeve", "Peacock silk knit • embroidered sleeve", sleeve_texture())
-    replace(
-        "Indigo denim • felled seams and ochre topstitch",
-        "Midnight velvet • gold palmette border",
-        skirt_texture(),
-    )
-    tint_loafers(g, by_name)
-    # The shared rib material covers collar, waist and cuffs. Give the narrow
-    # cuff chart its own image and sampler transform without changing the mesh UVs.
-    rib = materials[by_name["Ribbing"]]
-    rib["name"] = "Peacock ribbing • neckline and waist"
-    rib["pbrMetallicRoughness"]["baseColorFactor"] = [0.045, 0.145, 0.155, 1]
-    rib["extensions"]["VRMC_materials_mtoon"]["shadeColorFactor"] = [0.034, 0.108, 0.127]
-    trim = deepcopy(rib)
-    trim["name"] = "Peacock ribbing • couched wristbands"
-    cuff_texture_index = g.texture(trim["name"], cuff_texture(), True)
-    # Original cuffs occupy exactly 0–.28 horizontally and 0–.14 vertically.
-    slot = {
-        "index": cuff_texture_index,
-        "extensions": {"KHR_texture_transform": {"scale": [1 / 0.28, 1 / 0.14]}},
-    }
-    trim["pbrMetallicRoughness"].update(baseColorFactor=[1, 1, 1, 1], baseColorTexture=slot)
-    trim["extensions"]["VRMC_materials_mtoon"].update(
-        shadeColorFactor=[0.77, 0.81, 0.81], shadeMultiplyTexture=deepcopy(slot)
-    )
-    if "KHR_texture_transform" not in g.j["extensionsUsed"]:
-        g.j["extensionsUsed"].append("KHR_texture_transform")
-    cuff_material = len(materials)
-    materials.append(trim)
-    for mesh in g.j["meshes"]:
-        if mesh["name"] in ("Sofia • left ribbed cuff", "Sofia • right ribbed cuff"):
-            for p in mesh["primitives"]:
-                p["material"] = cuff_material
+def refresh_embroidery(g):
+    for name, weave in [
+        ("Peacock silk knit • embroidered bodice", bodice_texture),
+        ("Peacock silk knit • embroidered sleeve", sleeve_texture),
+        ("Midnight velvet • gold palmette border", skirt_texture),
+        ("Peacock ribbing • couched wristbands", cuff_texture),
+    ]:
+        material, _ = g.named_material(name)
+        g.replace_base_color_image(material, weave())

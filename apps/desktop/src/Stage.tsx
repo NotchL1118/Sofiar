@@ -1,99 +1,70 @@
-import { useEffect, useEffectEvent, useRef, useState, type CSSProperties } from "react"
-import { PanelLeft, PanelRight } from "lucide-react"
-import { avatar } from "./avatar/placeholder"
-import { clampStageWidth, MAX_STAGE_WIDTH, MIN_STAGE_WIDTH } from "./preferences"
+import { useId, type ComponentPropsWithRef, type RefObject } from "react"
+import * as Popover from "@radix-ui/react-popover"
+import { SegmentedControl } from "@sofia/panel/react"
+import { Check, History, Palette, PanelsTopLeft, Settings, UserRound } from "lucide-react"
+import avatarIcon from "../assets/icon.png"
+import { stageLayouts, stageScenes, type useStageLayout } from "./preferences"
 
-interface StageProps {
-  runState: "idle" | "thinking" | "speaking"
-  expression?: string
-  motion?: { name: string; key: number | string }
-  resolvedTheme: "light" | "dark"
-  stageSide: "left" | "right"
-  stageWidth: number
-  onSaveWidth: (width: number) => void
-  onSwitchSide: () => void
-  onReady: () => void
+type StagePreferences = ReturnType<typeof useStageLayout>
+
+function ToolButton({ tip, disabled, children, ...props }: ComponentPropsWithRef<"button"> & { tip: string }) {
+  const id = useId()
+  return <span className="tool-tip" tabIndex={disabled ? 0 : undefined} aria-describedby={disabled ? id : undefined}>
+    <button type="button" {...props} disabled={disabled} aria-describedby={id}>{children}</button>
+    <span className="tool-tip-text" role="tooltip" id={id}>{tip}</span>
+  </span>
 }
 
-export function Stage({ runState, expression, motion, resolvedTheme, stageSide, stageWidth, onSaveWidth, onSwitchSide, onReady }: StageProps) {
-  const container = useRef<HTMLDivElement>(null)
-  const [mounted, setMounted] = useState(false)
-  const ready = useEffectEvent(onReady)
-  useEffect(() => {
-    let disposed = false
-    void Promise.resolve(avatar.mount(container.current!)).then(() => {
-      if (disposed) return
-      setMounted(true)
-      ready()
-    })
-    return () => {
-      disposed = true
-      avatar.unmount?.()
-    }
-  }, [])
-
-  useEffect(() => {
-    if (!mounted) return
-    const host = container.current!
-    let size = host.getBoundingClientRect()
-    avatar.resize?.(size.width, size.height)
-    const observer = new ResizeObserver(entries => {
-      const next = entries[0]!.contentRect
-      if (next.width === size.width && next.height === size.height) return
-      size = next
-      avatar.resize?.(size.width, size.height)
-    })
-    observer.observe(host)
-    return () => observer.disconnect()
-  }, [mounted])
-
-  useEffect(() => { if (mounted) avatar.setTheme?.(resolvedTheme) }, [mounted, resolvedTheme])
-  useEffect(() => { if (mounted) avatar.setSpeaking(runState === "speaking") }, [mounted, runState])
-  useEffect(() => {
-    if (mounted && expression) avatar.setExpression(expression)
-  }, [mounted, expression])
-  useEffect(() => {
-    if (mounted && motion) avatar.playMotion(motion.name)
-  }, [mounted, motion])
-
-  const SideIcon = stageSide === "left" ? PanelRight : PanelLeft
-  const switchLabel = stageSide === "left" ? "将舞台移至右侧" : "将舞台移至左侧"
-  const stage = useRef<HTMLElement>(null)
-  const start = useRef({ x: 0, width: 0 })
-  const [dragWidth, setDragWidth] = useState<number | null>(null)
-  const width = dragWidth ?? stageWidth
-  const direction = stageSide === "left" ? 1 : -1
-  const widthAt = (x: number) => clampStageWidth(start.current.width + direction * (x - start.current.x))
-
-  return (
-    <aside id="stage" className="stage" aria-label="Sofia 的形象" ref={stage} style={{ "--stage-width": `${width}px` } as CSSProperties}>
-      <div className="stage-top">
-        <span className="stage-mark">Sofia</span>
-        <button type="button" className="icon-button stage-switch" title={switchLabel} aria-label={switchLabel} onClick={onSwitchSide}>
-          <SideIcon />
-        </button>
+function StageAppearance({ layout }: { layout: StagePreferences }) {
+  return <Popover.Root>
+    <Popover.Trigger asChild>
+      <ToolButton className="icon-button" tip="场景" aria-label="场景"><Palette /></ToolButton>
+    </Popover.Trigger>
+    <Popover.Portal><Popover.Content className="stage-popover" aria-label="舞台外观" align="end" sideOffset={8} collisionPadding={12}>
+      <h2>舞台外观</h2>
+      <div className="stage-option"><span>布局</span>
+        <SegmentedControl label="布局" value={layout.stageLayout} onChange={layout.setStageLayout} options={stageLayouts} />
       </div>
-      <div id="avatar" role="status" ref={container} />
-      <div className="stage-divider" role="separator" tabIndex={0} aria-label="舞台宽度" aria-controls="stage"
-        aria-orientation="vertical" aria-valuemin={MIN_STAGE_WIDTH} aria-valuemax={MAX_STAGE_WIDTH} aria-valuenow={width}
-        onPointerDown={event => {
-          if (!event.isPrimary || event.button !== 0) return
-          start.current = { x: event.clientX, width: stage.current!.getBoundingClientRect().width }
-          event.currentTarget.setPointerCapture(event.pointerId)
-        }}
-        onPointerMove={event => {
-          if (event.currentTarget.hasPointerCapture(event.pointerId)) setDragWidth(widthAt(event.clientX))
-        }}
-        onPointerUp={event => {
-          if (event.currentTarget.hasPointerCapture(event.pointerId) && event.clientX !== start.current.x) onSaveWidth(widthAt(event.clientX))
-        }}
-        onLostPointerCapture={() => setDragWidth(null)}
-        onKeyDown={event => {
-          if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return
-          event.preventDefault()
-          const step = event.key === "ArrowRight" ? 10 : -10
-          onSaveWidth(stage.current!.getBoundingClientRect().width + step * direction)
-        }} />
-    </aside>
-  )
+      <div className="stage-option"><span>场景</span>
+        <div className="scene-options" role="group" aria-label="场景">
+          {stageScenes.map(scene => <button type="button" key={scene.value} aria-pressed={scene.value === layout.stageScene}
+            onClick={() => layout.setStageScene(scene.value)}>
+            {scene.label}{scene.value === layout.stageScene && <Check size={14} aria-hidden="true" />}
+          </button>)}
+        </div>
+      </div>
+    </Popover.Content></Popover.Portal>
+  </Popover.Root>
+}
+
+interface WindowBarProps {
+  layout: StagePreferences
+  statusText: string
+  devHome?: string
+  historyOpen: boolean
+  historyButton: RefObject<HTMLButtonElement | null>
+  toggleHistory: () => void
+  openOverlay?: () => void
+  settingsButton: RefObject<HTMLButtonElement | null>
+  openSettings: () => void
+}
+
+export function WindowBar({ layout, statusText, devHome, historyOpen, historyButton, toggleHistory, openOverlay, settingsButton, openSettings }: WindowBarProps) {
+  const { collapsed, narrow } = layout
+  const stageTip = narrow ? "窗口太窄，舞台已自动隐藏" : collapsed ? "显示舞台" : "隐藏舞台"
+  return <header className="window-bar">
+    {collapsed && <div className="avatar-chip"><img src={avatarIcon} alt="" /><strong>Sofia</strong><span className="stage-status" role="status">{statusText}</span></div>}
+    {devHome && <span className="dev-badge" title={`当前使用独立数据目录：${devHome}`}>DEV</span>}
+    {!collapsed && layout.stageLayout === "theater" &&
+      <button type="button" className="history-toggle" ref={historyButton} aria-controls="chat-pane" aria-expanded={historyOpen}
+        onClick={toggleHistory}><History size={15} />对话记录</button>}
+    <ToolButton className="stage-toggle" tip={stageTip} aria-pressed={!collapsed} aria-controls="stage"
+      disabled={narrow} onClick={layout.toggle}><UserRound size={15} />舞台<i className="stage-knob" /></ToolButton>
+    <div className="window-tools">
+      <StageAppearance layout={layout} />
+      {openOverlay && <ToolButton className="icon-button" tip="桌宠模式" aria-label="桌宠模式" onClick={openOverlay}><PanelsTopLeft /></ToolButton>}
+      <ToolButton ref={settingsButton} className="icon-button settings-trigger" tip="设置 (⌘,)" aria-label="打开设置"
+        onClick={() => openSettings()}><Settings /></ToolButton>
+    </div>
+  </header>
 }

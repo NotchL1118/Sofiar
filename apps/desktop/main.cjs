@@ -1,9 +1,10 @@
-const { app, BrowserWindow, ipcMain, Menu, nativeImage, net, powerMonitor, protocol, screen, shell, Tray } = require("electron")
+const { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeImage, net, powerMonitor, protocol, screen, shell, Tray } = require("electron")
 const fs = require("node:fs")
 const os = require("node:os")
 const path = require("node:path")
 const { pathToFileURL } = require("node:url")
-const { resolveAvatarAsset } = require("./asset-protocol.cjs")
+const { builtIn, copyAvatar, listAvatars, resolveAvatarAsset } = require("./asset-protocol.cjs")
+const { overlayPlacement } = require("./overlay-position.cjs")
 const { followDaemonLog } = require("./daemon-log.cjs")
 const { createDaemonManager } = require("./daemon-manager.cjs")
 const { createLocalHost } = require("./local-host.cjs")
@@ -16,7 +17,13 @@ let localHost
 let daemonLog
 let appIcon
 let tray
-let hidingToBackground = false
+let overlayWin
+let overlayLoaded
+let overlayHit = false
+let drag
+let leavingFullscreen
+let transition = 0
+let registeredShortcut = ""
 let allowQuit = false
 let isQuitting = false
 
@@ -34,16 +41,43 @@ if (smoke) {
 const statePath = path.join(app.getPath("userData"), "window-state.json")
 const preferencesPath = path.join(app.getPath("userData"), "preferences.json")
 
-function readAutoStart() {
+function readObject(file) {
   try {
-    return JSON.parse(fs.readFileSync(preferencesPath, "utf8")).autoStart === true
-  } catch {
-    return false
+    const value = JSON.parse(fs.readFileSync(file, "utf8"))
+    if (value && typeof value === "object" && !Array.isArray(value)) return value
+  } catch { /* First launch or incomplete local preferences. */ }
+  return {}
+}
+
+function readPreferences() {
+  const saved = readObject(preferencesPath)
+  return {
+    autoStart: saved.autoStart === true, dnd: saved.dnd === true, closeToOverlay: saved.closeToOverlay !== false,
+    avatarId: typeof saved.avatarId === "string" ? saved.avatarId : builtIn.id,
+    overlayScale: ["sm", "md", "lg"].includes(saved.overlayScale) ? saved.overlayScale : "md",
+    shortcut: typeof saved.shortcut === "string" ? saved.shortcut : "CommandOrControl+Shift+S",
+    lastVisibleMode: saved.lastVisibleMode === "overlay" ? "overlay" : "stage",
   }
+}
+const prefs = readPreferences()
+const savedBounds = readObject(statePath)
+const desktopPresence = {
+  mode: "stage", emotion: "neutral", posture: "idle", blush: false, dnd: prefs.dnd,
+  avatarId: builtIn.id, modelUrl: builtIn.modelUrl,
+  closeToOverlay: prefs.closeToOverlay, overlayScale: prefs.overlayScale, shortcut: prefs.shortcut,
+  snappedEdge: null,
+}
+
+function savePreferences(patch) {
+  const next = { ...prefs, ...patch }
+  const tmp = preferencesPath + "." + process.pid + ".tmp"
+  fs.writeFileSync(tmp, JSON.stringify(next))
+  fs.renameSync(tmp, preferencesPath)
+  Object.assign(prefs, patch)
 }
 
 const daemon = createDaemonManager({
-  autoStart: readAutoStart(), ensureDefaultConfig: () => localHost.ensureConfig(),
+  autoStart: prefs.autoStart, ensureDefaultConfig: () => localHost.ensureConfig(),
   onStartupError: lines => daemonLog.append(lines),
 })
 
@@ -57,31 +91,49 @@ function loadIcon(filename) {
 }
 
 function initialBounds() {
-  const defaults = { width: 900, height: 650 }
-  try {
-    const { x, y, width, height } = JSON.parse(fs.readFileSync(statePath, "utf8"))
-    if (![x, y, width, height].every(Number.isSafeInteger) || width < 380 || height < 480) return defaults
-    const area = screen.getDisplayMatching({ x, y, width, height }).workArea
-    const w = Math.min(width, area.width)
-    const h = Math.min(height, area.height)
-    return {
-      width: w,
-      height: h,
-      x: Math.max(area.x, Math.min(x, area.x + area.width - w)),
-      y: Math.max(area.y, Math.min(y, area.y + area.height - h)),
-    }
-  } catch {
-    return defaults
+  const { x, y, width, height } = savedBounds
+  if (![x, y, width, height].every(Number.isSafeInteger) || width < 380 || height < 480) return { width: 900, height: 650 }
+  const area = screen.getDisplayMatching({ x, y, width, height }).workArea
+  const w = Math.min(width, area.width)
+  const h = Math.min(height, area.height)
+  return {
+    width: w, height: h,
+    x: Math.max(area.x, Math.min(x, area.x + area.width - w)),
+    y: Math.max(area.y, Math.min(y, area.y + area.height - h)),
   }
 }
 
 function saveBounds() {
-  if (smoke || !win || win.isDestroyed()) return
+  if (smoke) return
+  if (win && !win.isDestroyed()) Object.assign(savedBounds, win.getNormalBounds())
   try {
-    fs.writeFileSync(statePath, JSON.stringify(win.getNormalBounds()))
+    fs.writeFileSync(statePath, JSON.stringify(savedBounds))
   } catch {
     console.warn("无法保存桌面窗口位置")
   }
+}
+
+const webPreferences = {
+  preload: path.join(__dirname, "preload.cjs"),
+  contextIsolation: true, nodeIntegration: false, sandbox: true,
+}
+
+function loadWindow(window, mode) {
+  window.setMenuBarVisibility(false)
+  window.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) void shell.openExternal(url)
+    return { action: "deny" }
+  })
+  window.webContents.on("will-navigate", event => {
+    if (!devUrl || URL.parse(event.url)?.origin !== devUrl.origin) event.preventDefault()
+  })
+  const query = { url: daemon.getState().desktopUrl, ...(mode === "overlay" && { mode }) }
+  if (devUrl) {
+    const target = new URL(devUrl)
+    for (const [key, value] of Object.entries(query)) target.searchParams.set(key, value)
+    return window.loadURL(target.toString())
+  }
+  return window.loadFile(path.join(__dirname, "dist", "index.html"), { query })
 }
 
 function createWindow() {
@@ -89,7 +141,7 @@ function createWindow() {
     ...initialBounds(),
     minWidth: 380,
     minHeight: 480,
-    show: !smoke,
+    show: !smoke && desktopPresence.mode === "stage",
     title: "Sofia",
     ...(appIcon ? { icon: appIcon } : {}),
     ...(isMac ? {
@@ -99,94 +151,246 @@ function createWindow() {
       visualEffectState: "active",
       backgroundColor: "#00000000",
     } : {}),
-    webPreferences: {
-      preload: path.join(__dirname, "preload.cjs"),
-      contextIsolation: true, nodeIntegration: false, sandbox: true,
-    },
-  })
-  win.setMenuBarVisibility(false)
-  win.webContents.setWindowOpenHandler(({ url: target }) => {
-    if (/^https?:\/\//i.test(target)) void shell.openExternal(target)
-    return { action: "deny" }
-  })
-  win.webContents.on("will-navigate", (event) => {
-    if (!devUrl || new URL(event.url).origin !== devUrl.origin) event.preventDefault()
+    webPreferences,
   })
   win.on("close", (event) => {
     if (isMac && !smoke && !isQuitting) {
       event.preventDefault()
-      hideToBackground()
+      void setPresenceMode(closedMode())
+    } else if (!isMac && !smoke && !isQuitting) {
+      event.preventDefault()
+      quitApp()
     } else {
       saveBounds()
     }
   })
   win.on("closed", () => { win = undefined })
 
-  const { desktopUrl: url } = daemon.getState()
-  if (devUrl) {
-    devUrl.searchParams.set("url", url)
-    return win.loadURL(devUrl.toString())
-  }
-  return win.loadFile(path.join(__dirname, "dist", "index.html"), { query: { url } })
+  return loadWindow(win, "stage")
 }
 
-function hideToBackground() {
+function sendWindows(channel, payload) {
+  for (const window of [win, overlayWin]) {
+    if (window && !window.isDestroyed()) window.webContents.send(channel, payload)
+  }
+}
+
+function publishPresence() {
+  sendWindows("launcher:presence", { ...desktopPresence })
+  updateTray(daemon.getState())
+}
+
+function closedMode() { return desktopPresence.closeToOverlay && tray ? "overlay" : "hidden" }
+
+function setOverlayHit(hit) {
+  if (!overlayWin || overlayHit === hit) return
+  overlayHit = hit
+  overlayWin.setIgnoreMouseEvents(!hit, { forward: true })
+}
+
+function createOverlay() {
+  const bounds = placeOverlay(savedBounds.overlay)
+  overlayWin = new BrowserWindow({
+    ...bounds, show: false, frame: false, transparent: true, hasShadow: false,
+    resizable: false, skipTaskbar: true, alwaysOnTop: true, backgroundColor: "#00000000",
+    title: "Sofia", webPreferences,
+  })
+  overlayWin.setAlwaysOnTop(true, "floating")
+  overlayWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true })
+  overlayWin.setIgnoreMouseEvents(true, { forward: true })
+  overlayHit = false
+  overlayWin.on("close", event => {
+    if (!isQuitting) { event.preventDefault(); void setPresenceMode("hidden") }
+  })
+  overlayWin.on("closed", () => { overlayWin = undefined; overlayLoaded = undefined; drag = undefined })
+  overlayLoaded = loadWindow(overlayWin, "overlay")
   saveBounds()
-  if (!win || win.isDestroyed()) {
-    if (tray) app.dock?.hide()
-    return
-  }
-  if (win.isFullScreen()) {
-    if (hidingToBackground) return
-    hidingToBackground = true
-    win.once("leave-full-screen", () => {
-      if (!hidingToBackground || isQuitting) return
-      hidingToBackground = false
-      win?.hide()
-      if (tray) app.dock?.hide()
-    })
-    win.setFullScreen(false)
-    return
-  }
-  hidingToBackground = false
-  win.hide()
-  if (tray) app.dock?.hide()
 }
 
-async function showWindow() {
-  hidingToBackground = false
-  if (isQuitting) return
-  if (isMac && app.dock && !app.dock.isVisible()) {
-    await app.dock.show()
-    if (isQuitting) return
-    if (appIcon) app.dock.setIcon(appIcon)
+function placeOverlay(saved, snap = false) {
+  const { bounds, snappedEdge } = overlayPlacement(screen, desktopPresence.overlayScale, saved, snap)
+  overlayWin?.setBounds(bounds)
+  savedBounds.overlay = { ...bounds, snappedEdge }
+  desktopPresence.snappedEdge = snappedEdge
+  return bounds
+}
+
+function dragOverlay(payload) {
+  if (!payload || !overlayWin || desktopPresence.mode !== "overlay") return
+  const { phase, screenX, screenY } = payload
+  if (![screenX, screenY].every(n => Number.isFinite(n) && Math.abs(n) < 1000000)) return
+  if (phase === "start") {
+    drag = { bounds: overlayWin.getBounds(), screenX, screenY }
+    return
   }
-  if (!win) {
-    await createWindow()
-    if (isQuitting) return
-  } else {
+  if (!drag || (phase !== "move" && phase !== "end")) return
+  const prev = desktopPresence.snappedEdge
+  const x = Math.round(drag.bounds.x + screenX - drag.screenX)
+  const y = Math.round(drag.bounds.y + screenY - drag.screenY)
+  placeOverlay({ x, y }, true)
+  if (phase === "end") { drag = undefined; saveBounds() }
+  if (prev !== desktopPresence.snappedEdge) publishPresence()
+}
+
+async function setPresenceMode(mode) {
+  if (!["stage", "overlay", "hidden"].includes(mode)) throw new TypeError("未知的形象模式")
+  if (isQuitting) return
+  const request = ++transition
+  if (mode !== "stage" && win?.isFullScreen()) {
+    if (!leavingFullscreen) {
+      leavingFullscreen = new Promise(resolve => win.once("leave-full-screen", () => {
+        leavingFullscreen = undefined
+        resolve()
+      }))
+      win.setFullScreen(false)
+    }
+    await leavingFullscreen
+    if (request !== transition || isQuitting) return
+  }
+  if (mode !== "stage" && desktopPresence.mode === "stage") saveBounds()
+  drag = undefined
+  if (mode !== "hidden" && prefs.lastVisibleMode !== mode) savePreferences({ lastVisibleMode: mode })
+  desktopPresence.mode = mode
+  if (mode !== "overlay" && overlayWin) { setOverlayHit(false); overlayWin.hide() }
+  if (mode === "stage") {
+    publishPresence()
+    if (isMac && app.dock && !app.dock.isVisible()) {
+      await app.dock.show()
+      if (request !== transition || isQuitting) {
+        if (!isQuitting && tray && desktopPresence.mode !== "stage") app.dock.hide()
+        return
+      }
+      if (appIcon) app.dock.setIcon(appIcon)
+    }
+    if (!win) await createWindow()
+    if (request !== transition || isQuitting) return
     if (win.isMinimized()) win.restore()
     win.show()
+    if (isMac) app.focus({ steal: true })
+    win.focus()
+    return
   }
-  if (isMac) app.focus({ steal: true })
-  win?.focus()
+  win?.hide()
+  if (tray) app.dock?.hide()
+  if (mode === "hidden") return publishPresence()
+  try {
+    if (!overlayWin) createOverlay()
+    publishPresence()
+    await overlayLoaded
+    if (request === transition && !isQuitting) overlayWin.showInactive()
+  } catch {
+    if (request !== transition || isQuitting) return
+    overlayWin?.destroy()
+    console.warn("无法打开桌宠模式，已恢复聊天窗口")
+    await showWindow()
+  }
 }
+
+function showWindow() { return setPresenceMode("stage") }
 
 async function openSettings() {
   await showWindow()
+  if (!isQuitting && desktopPresence.mode === "stage") win.webContents.send("launcher:open-settings")
+}
+
+async function onShortcut() {
   if (isQuitting) return
-  win.webContents.send("launcher:open-settings")
+  if (desktopPresence.mode === "hidden") return setPresenceMode(prefs.lastVisibleMode)
+  if (desktopPresence.mode === "stage") return setPresenceMode(win?.isFocused() ? "overlay" : "stage")
+  await overlayLoaded
+  if (isQuitting || desktopPresence.mode !== "overlay") return
+  overlayWin.show()
+  overlayWin.focus()
+  overlayWin.webContents.send("launcher:quick-reply")
+}
+
+function setShortcut(accelerator) {
+  if (smoke || accelerator === registeredShortcut) return
+  if (accelerator && !globalShortcut.register(accelerator, onShortcut)) throw new Error("无法注册此快捷键")
+  if (registeredShortcut) globalShortcut.unregister(registeredShortcut)
+  registeredShortcut = accelerator
+}
+
+async function updateAvatarState(patch) {
+  if (!patch || typeof patch !== "object" || Array.isArray(patch)) throw new TypeError("无效的形象设置")
+  const changes = {}, saved = {}
+  for (const [key, value] of Object.entries(patch)) {
+    if (value === desktopPresence[key]) continue
+    switch (key) {
+      case "blush": case "dnd": case "closeToOverlay":
+        if (typeof value !== "boolean") throw new TypeError("无效的开关值")
+        break
+      case "emotion": case "posture":
+        if (typeof value !== "string" || !value || value.length > 64) throw new TypeError("无效的形象状态")
+        break
+      case "overlayScale":
+        if (!["sm", "md", "lg"].includes(value)) throw new TypeError("无效的形象尺寸")
+        break
+      case "shortcut":
+        if (typeof value !== "string" || value.length > 128) throw new TypeError("无效的快捷键")
+        break
+      case "avatarId": {
+        const choice = (await listAvatars(daemon.getState().home)).find(item => item.id === value)
+        if (!choice) throw new Error("找不到此形象")
+        changes.modelUrl = choice.modelUrl
+        break
+      }
+      default: throw new TypeError("未知的形象设置")
+    }
+    changes[key] = value
+    if (!["emotion", "blush", "posture"].includes(key)) saved[key] = value
+  }
+  if (!Object.keys(changes).length) return
+  if ("shortcut" in changes) setShortcut(changes.shortcut)
+  if (Object.keys(saved).length) savePreferences(saved)
+  Object.assign(desktopPresence, changes)
+  if (changes.overlayScale && (overlayWin || savedBounds.overlay)) {
+    placeOverlay(savedBounds.overlay)
+    saveBounds()
+  }
+  publishPresence()
+}
+
+function trustedWindow(event) {
+  return !isQuitting && event.senderFrame && [win, overlayWin].find(window =>
+    window && !window.isDestroyed() && window.webContents.mainFrame === event.senderFrame)
 }
 
 function registerLauncherIpc() {
   const handle = (channel, action) => ipcMain.handle(`launcher:${channel}`, (event, ...args) => {
-    if (isQuitting || !win || event.senderFrame !== win.webContents.mainFrame) throw new Error("Launcher unavailable")
+    if (!trustedWindow(event)) throw new Error("Launcher unavailable")
     return action(...args)
+  })
+  handle("get-presence", () => ({ ...desktopPresence }))
+  handle("set-presence-mode", setPresenceMode)
+  handle("update-avatar-state", updateAvatarState)
+  handle("list-avatars", () => listAvatars(daemon.getState().home))
+  handle("import-avatar", async () => {
+    const { canceled, filePaths } = await dialog.showOpenDialog(desktopPresence.mode === "overlay" ? overlayWin : win, {
+      title: "导入形象", filters: [{ name: "VRM", extensions: ["vrm"] }], properties: ["openFile"],
+    })
+    if (canceled || !filePaths[0] || isQuitting) return null
+    const home = daemon.getState().home
+    const id = await copyAvatar(home, filePaths[0])
+    await updateAvatarState({ avatarId: id })
+    return { avatars: await listAvatars(home), id }
+  })
+  handle("reset-overlay-position", () => {
+    placeOverlay(undefined)
+    saveBounds()
+    publishPresence()
+  })
+  ipcMain.on("launcher:overlay-hit", (event, hit) => {
+    if (typeof hit === "boolean" && overlayWin && trustedWindow(event) === overlayWin && desktopPresence.mode === "overlay") setOverlayHit(hit)
+  })
+  ipcMain.on("launcher:drag-overlay", (event, payload) => {
+    if (overlayWin && trustedWindow(event) === overlayWin) dragOverlay(payload)
   })
   handle("get-state", daemon.getState)
   ipcMain.on("launcher:logs", event => {
     const [port] = event.ports
-    if (isQuitting || !win || event.senderFrame !== win.webContents.mainFrame) return port.close()
+    if (!port) return
+    if (!trustedWindow(event)) return port.close()
     const unsubscribe = daemonLog.subscribe(lines => port.postMessage(lines))
     port.once("close", unsubscribe)
     port.start()
@@ -196,9 +400,7 @@ function registerLauncherIpc() {
   handle("restart-daemon", daemon.restart)
   handle("set-auto-start", (enabled) => {
     if (typeof enabled !== "boolean") throw new TypeError("Expected a boolean for autoStart")
-    const tmp = `${preferencesPath}.${process.pid}.tmp`
-    fs.writeFileSync(tmp, JSON.stringify({ autoStart: enabled }))
-    fs.renameSync(tmp, preferencesPath)
+    savePreferences({ autoStart: enabled })
     daemon.setAutoStart(enabled)
   })
   handle("read-config", localHost.readConfig)
@@ -225,6 +427,10 @@ function updateTray({ status, mode }) {
     { label: `后台服务：${statusLabel}（${modeLabel}）`, enabled: false },
     { type: "separator" },
     { label: "显示 Sofia", click: showWindow },
+    { label: "桌宠模式", type: "checkbox", checked: desktopPresence.mode === "overlay",
+      click: () => setPresenceMode(desktopPresence.mode === "overlay" ? "stage" : "overlay") },
+    { label: "专注勿扰", type: "checkbox", checked: desktopPresence.dnd, click: () => updateAvatarState({ dnd: !desktopPresence.dnd }) },
+    { label: "隐藏形象", enabled: desktopPresence.mode !== "hidden", click: () => setPresenceMode("hidden") },
     { label: "设置…", click: openSettings },
     ...(status === "stopped" || status === "error" ? [
       { label: "启动后台服务", click: () => void daemon.start().catch(() => {}) },
@@ -249,10 +455,11 @@ function beforeQuit(event) {
   event.preventDefault()
   if (isQuitting) return
   if (isMac && !smoke && !allowQuit && tray) {
-    hideToBackground()
+    void setPresenceMode(closedMode())
     return
   }
   isQuitting = true
+  overlayWin?.destroy()
   tray?.destroy()
   tray = undefined
   daemon.stop().then(() => {
@@ -267,6 +474,10 @@ process.once("SIGTERM", quitApp)
 
 app.whenReady().then(async () => {
   const { home } = daemon.getState()
+  if (prefs.avatarId !== builtIn.id) {
+    const choice = (await listAvatars(home)).find(item => item.id === prefs.avatarId) ?? builtIn
+    Object.assign(desktopPresence, { avatarId: choice.id, modelUrl: choice.modelUrl })
+  }
   daemonLog = followDaemonLog(home)
   app.once("will-quit", daemonLog.close)
   localHost = createLocalHost({ home, resourcesPath: process.resourcesPath })
@@ -276,11 +487,12 @@ app.whenReady().then(async () => {
     if (method !== "GET" && method !== "HEAD") {
       return new Response(null, { status: 405, headers: { ...cors, Allow: "GET, HEAD" } })
     }
-    const file = await resolveAvatarAsset(home, url)
+    const file = await resolveAvatarAsset({ home }, url)
     const response = file && await net.fetch(pathToFileURL(file).href, { method }).catch(() => null)
     if (!response) return new Response(null, { status: 404, headers: cors })
-    response.headers.set("Access-Control-Allow-Origin", origin)
-    return response
+    const resultHeaders = new Headers(response.headers)
+    resultHeaders.set("Access-Control-Allow-Origin", origin)
+    return new Response(method === "HEAD" ? null : response.body, { status: response.status, headers: resultHeaders })
   })
   registerLauncherIpc()
   appIcon = loadIcon("icon.png")
@@ -292,11 +504,14 @@ app.whenReady().then(async () => {
   if (isQuitting) return
   daemon.onChange((state) => {
     updateTray(state)
-    if (win && !win.isDestroyed()) win.webContents.send("launcher:state", state)
+    sendWindows("launcher:state", state)
   })
+  if (!smoke) desktopPresence.mode = prefs.lastVisibleMode
   await createWindow()
   if (isQuitting) return
   if (!smoke) {
+    try { setShortcut(desktopPresence.shortcut) } catch { console.warn("未能注册 Sofia 快捷键") }
+    app.once("will-quit", () => setShortcut(""))
     app.on("activate", showWindow)
     if (isMac) Menu.setApplicationMenu(Menu.buildFromTemplate([
       { label: "Sofia", submenu: [
@@ -308,12 +523,13 @@ app.whenReady().then(async () => {
       { role: "editMenu" },
       { role: "windowMenu" },
     ]))
-    const trayIcon = isMac && loadIcon("tray.png")
+    const trayIcon = loadIcon("tray.png") || (!isMac && appIcon)
     if (trayIcon) {
       tray = new Tray(trayIcon)
       updateTray(daemon.getState())
       tray.setToolTip("Sofia")
     }
+    if (desktopPresence.mode === "overlay") await setPresenceMode("overlay")
   } else {
     setTimeout(async () => {
       try {

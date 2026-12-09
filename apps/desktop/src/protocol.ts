@@ -1,3 +1,12 @@
+import { AVATAR_DISTANCES, AVATAR_GAZES, isOneOf, type AvatarCue, type TouchKind, type TouchZone } from "../../../packages/ext-desktop/src/cue"
+export type { AvatarCapabilities, AvatarCue, AvatarDistance, AvatarGaze, AvatarPresence, PresenceMode, TouchKind, TouchZone } from "../../../packages/ext-desktop/src/cue"
+
+export interface AvatarTouch {
+  zone: TouchZone
+  kind: TouchKind
+  count: number
+}
+
 export interface ChatImage {
   data: string
   mimeType: string
@@ -13,18 +22,34 @@ export interface ChatItem {
   at: number
 }
 
-export type RunStatus = "idle" | "thinking" | "speaking"
+export type RunState = "idle" | "thinking" | "speaking"
 
 export type ServerFrame =
   | { type: "history"; items: ChatItem[]; hasMore: boolean; reset: boolean }
   | { type: "user_message"; item: ChatItem; clientId?: string }
-  | { type: "run_state"; status: RunStatus; silenced?: boolean }
+  | { type: "run_state"; status: RunState; silenced?: boolean }
   | { type: "reply_end"; text: string; at: number; proactive?: boolean }
-  | { type: "expression" | "motion"; name: string }
+  | { type: "cue"; cue: AvatarCue }
   | { type: "error"; message: string }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
+}
+
+function isCue(value: unknown): value is AvatarCue {
+  if (!isRecord(value)) return false
+  const fields = Object.entries(value)
+  return fields.length > 0 && fields.every(([key, field]) => {
+    switch (key) {
+      case "emotion":
+      case "gesture":
+      case "posture": return typeof field === "string" && field.length > 0 && field.length <= 64
+      case "blush": return typeof field === "boolean"
+      case "gaze": return isOneOf(AVATAR_GAZES, field)
+      case "distance": return isOneOf(AVATAR_DISTANCES, field)
+      default: return false
+    }
+  })
 }
 
 function isImage(value: unknown): value is ChatImage {
@@ -69,9 +94,8 @@ export function parseServerFrame(raw: unknown): ServerFrame | null {
         type, text, at: isTimestamp(frame.at) ? frame.at : Date.now(),
         proactive: frame.proactive === true,
       } : null
-    case "expression":
-    case "motion":
-      return typeof frame.name === "string" ? { type, name: frame.name } : null
+    case "cue":
+      return isCue(frame.cue) ? { type, cue: frame.cue } : null
     case "error":
       return typeof frame.message === "string" ? { type, message: frame.message } : null
     default:
@@ -86,7 +110,7 @@ interface DisplayItem extends ChatItem {
 export interface ChatState {
   items: DisplayItem[]
   hasMore: boolean
-  runState: RunStatus
+  runState: RunState
   silenced: boolean
   error: string | null
   noticeRevision: number
@@ -163,8 +187,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       return { ...state, silenced: false, error: action.message, noticeRevision: state.noticeRevision + 1 }
     case "clear_notice":
       return { ...state, silenced: false, error: null }
-    case "expression":
-    case "motion":
+    case "cue":
       return state
   }
 }

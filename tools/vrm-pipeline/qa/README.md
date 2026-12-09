@@ -1,16 +1,32 @@
-# Verify Sofia assets
+# 孔雀蓝礼服资产验收
 
-From this directory, run `npm ci` once, then `npm run check`. The check uses an installed Chrome or Chromium with a temporary browser profile. Set `CHROME_BIN` if your browser is outside the usual paths. The files load locally. Results are printed as JSON, and a failing assertion sets a nonzero exit status.
+在仓库根目录执行以下命令。运行时需要本机 Chrome 或 Chromium。若浏览器装在自定义路径，可用 `CHROME_BIN` 指定可执行文件。Playwright 从本地文件加载模型和动作。
 
-The default asset folder is `design/vrm/sofia/`. It contains `model.vrm`, `placeholder.vrm` and `motions/*.vrma`. The check runs the Khronos glTF validator, loads both models in Pixiv's renderer, applies all eight clips, checks the formal model's rig, face and hair, and writes transparent day/night images plus contact sheets for facial expressions and motions under `previews/`.
+```sh
+npm ci --prefix tools/vrm-pipeline/qa
+node tools/vrm-pipeline/qa/check.mjs
+```
 
-The JSON output includes a three-distance camera check and front-camera ray hits on the crown, cheeks, chest, shoulders, and palms while idle. Each hit records the first visible material, distance to the anchor bone, and surface offset in that raw VRM bone’s local space (millimetres). Hair dynamics report maximum joint rotation and collider overlap during 50 frames of pitching and tilting the head.
+默认资产目录是 `design/vrm/sofia-atelier/`。完整检查要求目录内存在 `model.vrm` 和指定的 15 个 `motions/*.vrma`。动作缺失或多出会报错。程序将 JSON 报告写到标准输出，校验失败时返回非零退出码。默认会把 12 张图片写入 `previews/`，完整验收通过后以原子替换方式更新 `verification.json`。
 
-- `npm run preview` renders a work-in-progress model, including `portrait.png` with a 4° camera, lowered arms, a slight head tilt and gaze at the camera (80% happy and 20% blush). It uses `idle.vrma` to pose the standing figure and `wave.vrma` for the 900×1000 welcome image (65% happy and 25% blush) when those files are available.
-- `npm run check -- --placeholder` verifies the placeholder and all eight clips independently.
-- `npm run check -- --face-review /path/to/previous/model.vrm` renders `face-comparison.png`. The old and current faces share the same camera, light, pose, neutral expression and 20% blush. Each front and 35° three-quarter portrait is 900×900 pixels.
-- `npm run check -- --head-review --out /path/to/review` renders `head-turnaround.png` at 0°, ±35°, ±65° and 180°. Add `--bare-head` to also render `bare-head-diagnostic.png` from the same six cameras. The diagnostic isolates the real skin shells and facial features, clips at the neck in world space, and suppresses hair cards, accessories and inverted outlines. It keeps the source texture alpha masks and leaves anatomical gaps visible.
-- `npm run check -- --hair-motion-review --out /path/to/review` produces four close-up frames in `hair-motion-review.png` with the actual 60 Hz spring simulation. It reports the movement of indexed, skinned strand vertices in the head's coordinate system and the number of visibly changed pixels against the same pose with hair joints held at rest.
-- `python3 tools/vrm-pipeline/qa/reference_portrait.py` (from the repository root, with Pillow) crops the original drawing and `previews/portrait.png` at equal pupil spacing into `previews/reference-comparison.png`. The source colours and proportions are preserved. For a different camera or drawing, supply the four pupil-centre coordinates with `--portrait-eyes X1 Y1 X2 Y2` or `--reference-eyes X1 Y1 X2 Y2`.
-- `--assets /path/to/pack` selects a different pack. `--out /path/to/previews` changes the output directory.
-- Add `--wait` to wait for missing required files during production.
+## 检查内容
+
+- **模型和表情**。使用 Khronos glTF 校验器和 Pixiv VRM 运行时验证包内文件，记录大小与 SHA-256。检查 T-Pose、必需骨骼、蒙皮、MToon、贴图与面数预算。实际渲染眼球追踪、标准表情、口型和可独立叠加的脸红通道。
+- **相机、鼠标和头发**。实测近中远三个机位和头顶、脸颊、胸、双肩、双手的射线命中。检测透明边界，并在 60 FPS 下模拟 50 帧点头和侧倾，检查发束位移及碰撞球重叠。
+- **动作**。核对 30 FPS 采样、5 个循环和 10 个单次动作。循环的首尾姿态与速度必须连续。单次动作的首尾必须与同包 `idle` 完全一致，并保留视线、表情和口型通道给运行时。逐帧检查手掌、手指、衣袖与礼服各部分的穿插，包括外裙和衬裙。报告记录检查帧数和发现穿插的位置。
+- **预览**。输出昼夜全身及肖像、挥手欢迎图、表情图、15 格动作图，以及本款礼服的近照、背面、上衣与裙摆细节。动作图的每格有一个全身视角和两个代表帧。
+
+## 常用参数
+
+```sh
+# 使用副本进行完整验收，预览和 JSON 都写入临时目录
+node tools/vrm-pipeline/qa/check.mjs --assets /path/to/sofia-atelier \
+  --out /tmp/sofia-previews > /tmp/sofia-verification.json
+
+# 用 idle 和 wave 快速拍摄模型、欢迎图和礼服细节
+node tools/vrm-pipeline/qa/check.mjs --preview --out /tmp/sofia-previews
+```
+
+快速拍图只加载 `idle` 和 `wave`，同样执行透明边界检查。正式验收先播放多段动作，再让头发随模型回到站姿。单独拍图时头发的起始状态不同，细发梢可能触发一个孤立像素提示并返回非零，图片仍会保存。发布时使用完整命令。
+
+指定 `--out` 时，报告仅写到标准输出。加上 `--wait` 可以等待正在生成的必需文件。

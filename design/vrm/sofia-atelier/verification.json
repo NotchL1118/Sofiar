@@ -71,46 +71,403 @@
         "idle": {
           "duration": 6,
           "tracks": 38,
-          "maxJointTravelMetres": 0.0158
+          "maxJointTravelMetres": 0.0143,
+          "maxHeadRotationDegrees": 2.0401,
+          "endpoints": {
+            "channelsIncludingRest": 55,
+            "continuous": true,
+            "maxAngularJumpRadPerSec": 0.0000888,
+            "maxPositionJumpMetresPerSec": 0
+          },
+          "preview": {
+            "fullBodySeconds": 4.333333,
+            "angle": 12,
+            "fullBodyClearMargins": true,
+            "detailSeconds": [
+              0.6,
+              4.333333
+            ]
+          }
         },
         "think": {
           "duration": 7.2,
           "tracks": 38,
-          "maxJointTravelMetres": 0.0072
+          "maxJointTravelMetres": 0.0072,
+          "maxHeadRotationDegrees": 2.1076,
+          "endpoints": {
+            "channelsIncludingRest": 55,
+            "continuous": true,
+            "maxAngularJumpRadPerSec": 0.0000185,
+            "maxPositionJumpMetresPerSec": 0
+          },
+          "preview": {
+            "fullBodySeconds": 4.466667,
+            "angle": 12,
+            "fullBodyClearMargins": true,
+            "detailSeconds": [
+              1.3,
+              4.466667
+            ]
+          }
         },
         "crossed_arms": {
           "duration": 5.4,
           "tracks": 38,
-          "maxJointTravelMetres": 0.0067
+          "maxJointTravelMetres": 0.0067,
+          "maxHeadRotationDegrees": 1.9988,
+          "endpoints": {
+            "channelsIncludingRest": 55,
+            "continuous": true,
+            "maxAngularJumpRadPerSec": 0.0000299,
+            "maxPositionJumpMetresPerSec": 0
+          },
+          "preview": {
+            "fullBodySeconds": 3.5,
+            "angle": 12,
+            "fullBodyClearMargins": true,
+            "detailSeconds": [
+              1.066667,
+              3.5
+            ]
+          }
         },
         "drowsy": {
           "duration": 6.4,
           "tracks": 38,
-          "maxJointTravelMetres": 0.0264
+          "maxJointTravelMetres": 0.0264,
+          "maxHeadRotationDegrees": 15.8989,
+          "endpoints": {
+            "channelsIncludingRest": 55,
+            "continuous": true,
+            "maxAngularJumpRadPerSec": 0.0000787,
+            "maxPositionJumpMetresPerSec": 0
+          },
+          "preview": {
+            "fullBodySeconds": 3.2,
+            "angle": 12,
+            "fullBodyClearMargins": true,
+            "detailSeconds": [
+              0.766667,
+              3.2
+            ]
+          }
         },
         "wave": {
           "duration": 2.8,
           "tracks": 38,
-          "maxJointTravelMetres": 0.5898
+          "maxJointTravelMetres": 0.5348,
+          "maxHeadRotationDegrees": 3.6045,
+          "endpoints": {
+            "channelsIncludingRest": 55,
+            "exactIdleStartAndEnd": true
+          },
+          "preview": {
+            "fullBodySeconds": 1.666667,
+            "angle": 12,
+            "fullBodyClearMargins": true,
+            "detailSeconds": [
+              0.933333,
+              1.666667
+            ]
+          }
         },
         "stretch": {
           "duration": 4,
           "tracks": 38,
-          "maxJointTravelMetres": 0.9035
+          "maxJointTravelMetres": 0.8267,
+          "maxHeadRotationDegrees": 8.9,
+          "endpoints": {
+            "channelsIncludingRest": 55,
+            "exactIdleStartAndEnd": true
+          },
+          "preview": {
+            "fullBodySeconds": 2.133333,
+            "angle": 12,
+            "fullBodyClearMargins": true,
+            "detailSeconds": [
+              0.933333,
+              2.133333
+            ]
+          }
         },
         "sigh": {
           "duration": 3,
           "tracks": 38,
-          "maxJointTravelMetres": 0.0626
+          "maxJointTravelMetres": 0.0626,
+          "maxHeadRotationDegrees": 17.3,
+          "endpoints": {
+            "channelsIncludingRest": 55,
+            "exactIdleStartAndEnd": true
+          },
+          "preview": {
+            "fullBodySeconds": 1.9,
+            "angle": 12,
+            "fullBodyClearMargins": true,
+            "detailSeconds": [
+              0.766667,
+              1.9
+            ]
+          }
         },
         "flinch": {
           "duration": 1.2,
           "tracks": 38,
-          "maxJointTravelMetres": 0.4255
+          "maxJointTravelMetres": 0.4151,
+          "maxHeadRotationDegrees": 18,
+          "endpoints": {
+            "channelsIncludingRest": 55,
+            "exactIdleStartAndEnd": true
+          },
+          "preview": {
+            "fullBodySeconds": 0.266667,
+            "angle": 12,
+            "fullBodyClearMargins": true,
+            "detailSeconds": [
+              0.266667,
+              0.633333
+            ]
+          }
+        },
+        "peek": {
+          "poseSamples": {
+            "pitchDegrees": [
+              -2.2618,
+              2.2297
+            ],
+            "yawDegrees": [
+              -6.5093,
+              0.3664
+            ],
+            "rollDegrees": [
+              -8.4756,
+              0.5051
+            ],
+            "minimumHandsBehindHipsMetres": 0.211
+          },
+          "duration": 5.6,
+          "tracks": 46,
+          "maxJointTravelMetres": 0.0215,
+          "maxHeadRotationDegrees": 10.79,
+          "endpoints": {
+            "channelsIncludingRest": 55,
+            "continuous": true,
+            "maxAngularJumpRadPerSec": 0.0018451,
+            "maxPositionJumpMetresPerSec": 0.0002448
+          },
+          "preview": {
+            "fullBodySeconds": 3.233333,
+            "angle": 145,
+            "fullBodyClearMargins": true,
+            "detailSeconds": [
+              1,
+              3.233333
+            ]
+          }
+        },
+        "nod": {
+          "poseSamples": {
+            "pitchDegrees": [
+              -2.5934,
+              15.1982
+            ],
+            "yawDegrees": [
+              0,
+              0
+            ],
+            "rollDegrees": [
+              0,
+              0
+            ],
+            "downwardNods": 2
+          },
+          "duration": 1.5,
+          "tracks": 39,
+          "maxJointTravelMetres": 0.0122,
+          "maxHeadRotationDegrees": 15.1982,
+          "endpoints": {
+            "channelsIncludingRest": 55,
+            "exactIdleStartAndEnd": true
+          },
+          "preview": {
+            "fullBodySeconds": 0.433333,
+            "angle": 12,
+            "fullBodyClearMargins": true,
+            "detailSeconds": [
+              0.166667,
+              0.433333
+            ]
+          }
+        },
+        "shake_head": {
+          "poseSamples": {
+            "pitchDegrees": [
+              -1.7945,
+              0
+            ],
+            "yawDegrees": [
+              -20.1958,
+              19.1015
+            ],
+            "rollDegrees": [
+              -0.932,
+              1.3032
+            ]
+          },
+          "duration": 1.8,
+          "tracks": 39,
+          "maxJointTravelMetres": 0.0046,
+          "maxHeadRotationDegrees": 20.2605,
+          "endpoints": {
+            "channelsIncludingRest": 55,
+            "exactIdleStartAndEnd": true
+          },
+          "preview": {
+            "fullBodySeconds": 0.866667,
+            "angle": 12,
+            "fullBodyClearMargins": true,
+            "detailSeconds": [
+              0.4,
+              0.866667
+            ]
+          }
+        },
+        "tilt_head": {
+          "poseSamples": {
+            "pitchDegrees": [
+              -2.0373,
+              0.1738
+            ],
+            "yawDegrees": [
+              -0.4123,
+              7.3041
+            ],
+            "rollDegrees": [
+              -23.3241,
+              1.4263
+            ]
+          },
+          "duration": 2.2,
+          "tracks": 39,
+          "maxJointTravelMetres": 0.0293,
+          "maxHeadRotationDegrees": 24.7431,
+          "endpoints": {
+            "channelsIncludingRest": 55,
+            "exactIdleStartAndEnd": true
+          },
+          "preview": {
+            "fullBodySeconds": 1.2,
+            "angle": 12,
+            "fullBodyClearMargins": true,
+            "detailSeconds": [
+              0.233333,
+              1.2
+            ]
+          }
+        },
+        "headpat_enjoy": {
+          "poseSamples": {
+            "pitchDegrees": [
+              0,
+              8.5442
+            ],
+            "yawDegrees": [
+              -3.9037,
+              6.3489
+            ],
+            "rollDegrees": [
+              0,
+              21.8482
+            ]
+          },
+          "duration": 2.2,
+          "tracks": 39,
+          "maxJointTravelMetres": 0.0281,
+          "maxHeadRotationDegrees": 24.4835,
+          "endpoints": {
+            "channelsIncludingRest": 55,
+            "exactIdleStartAndEnd": true
+          },
+          "preview": {
+            "fullBodySeconds": 1.366667,
+            "angle": 12,
+            "fullBodyClearMargins": true,
+            "detailSeconds": [
+              0.966667,
+              1.366667
+            ]
+          }
+        },
+        "shy_fidget": {
+          "poseSamples": {
+            "pitchDegrees": [
+              0,
+              15.9514
+            ],
+            "yawDegrees": [
+              -6.8917,
+              0
+            ],
+            "rollDegrees": [
+              -4.6894,
+              6.6575
+            ],
+            "fingertipGapMetres": 0.0437
+          },
+          "duration": 2.6,
+          "tracks": 39,
+          "maxJointTravelMetres": 0.3558,
+          "maxHeadRotationDegrees": 17.4455,
+          "endpoints": {
+            "channelsIncludingRest": 55,
+            "exactIdleStartAndEnd": true
+          },
+          "preview": {
+            "fullBodySeconds": 1.666667,
+            "angle": 12,
+            "fullBodyClearMargins": true,
+            "detailSeconds": [
+              0.9,
+              1.666667
+            ]
+          }
+        },
+        "cheer": {
+          "poseSamples": {
+            "pitchDegrees": [
+              -8.5997,
+              13.8241
+            ],
+            "yawDegrees": [
+              -0.0439,
+              0.0034
+            ],
+            "rollDegrees": [
+              -0.1212,
+              0.2506
+            ],
+            "hipBounceMetres": 0.015
+          },
+          "duration": 2.2,
+          "tracks": 46,
+          "maxJointTravelMetres": 0.4345,
+          "maxHeadRotationDegrees": 13.8247,
+          "endpoints": {
+            "channelsIncludingRest": 55,
+            "exactIdleStartAndEnd": true
+          },
+          "preview": {
+            "fullBodySeconds": 0.733333,
+            "angle": 12,
+            "fullBodyClearMargins": true,
+            "detailSeconds": [
+              0.3,
+              0.733333
+            ]
+          }
         }
       },
       "alpha": {
-        "solidPixels": 69480,
+        "solidPixels": 71024,
         "borderPixels": 0,
         "candidateDetachedPixels": 2,
         "connectedAt12xPixels": 2,
@@ -168,23 +525,23 @@
         "leftShoulder": {
           "bone": "leftShoulder",
           "material": "Sofia • warm ivory silk",
-          "boneToSurfaceMm": 113.26,
-          "targetToSurfaceMm": 101.14,
+          "boneToSurfaceMm": 113.02,
+          "targetToSurfaceMm": 100.89,
           "surfaceInRawBoneLocalMm": [
-            96.45,
-            51.29,
-            -29.9
+            96.21,
+            51.27,
+            -29.82
           ]
         },
         "leftHand": {
           "bone": "leftHand",
           "material": "F00_000_00_Body_00_SKIN",
-          "boneToSurfaceMm": 57.74,
-          "targetToSurfaceMm": 24.38,
+          "boneToSurfaceMm": 58.08,
+          "targetToSurfaceMm": 24.37,
           "surfaceInRawBoneLocalMm": [
-            26.12,
-            51.43,
-            2.59
+            26.02,
+            51.87,
+            2.52
           ]
         },
         "rightCheek": {
@@ -201,24 +558,209 @@
         "rightShoulder": {
           "bone": "rightShoulder",
           "material": "Sofia • warm ivory silk",
-          "boneToSurfaceMm": 111.53,
-          "targetToSurfaceMm": 98.58,
+          "boneToSurfaceMm": 111.72,
+          "targetToSurfaceMm": 98.78,
           "surfaceInRawBoneLocalMm": [
-            -93.98,
-            52.65,
-            -28.91
+            -94.17,
+            52.67,
+            -28.97
           ]
         },
         "rightHand": {
           "bone": "rightHand",
           "material": "F00_000_00_Body_00_SKIN",
-          "boneToSurfaceMm": 57.67,
+          "boneToSurfaceMm": 58.03,
           "targetToSurfaceMm": 24.2,
           "surfaceInRawBoneLocalMm": [
-            -25.93,
-            51.43,
-            2.97
+            -25.85,
+            51.87,
+            2.89
           ]
+        }
+      },
+      "motionClearance": {
+        "fps": 30,
+        "crossingToleranceMm": 0.01,
+        "interiorProbeVertices": 36,
+        "trackedBones": [
+          "leftHand",
+          "leftIndexDistal",
+          "leftIndexIntermediate",
+          "leftIndexProximal",
+          "leftLittleDistal",
+          "leftLittleIntermediate",
+          "leftLittleProximal",
+          "leftLowerArm",
+          "leftMiddleDistal",
+          "leftMiddleIntermediate",
+          "leftMiddleProximal",
+          "leftRingDistal",
+          "leftRingIntermediate",
+          "leftRingProximal",
+          "leftThumbDistal",
+          "leftThumbMetacarpal",
+          "leftThumbProximal",
+          "leftUpperArm",
+          "rightHand",
+          "rightIndexDistal",
+          "rightIndexIntermediate",
+          "rightIndexProximal",
+          "rightLittleDistal",
+          "rightLittleIntermediate",
+          "rightLittleProximal",
+          "rightLowerArm",
+          "rightMiddleDistal",
+          "rightMiddleIntermediate",
+          "rightMiddleProximal",
+          "rightRingDistal",
+          "rightRingIntermediate",
+          "rightRingProximal",
+          "rightThumbDistal",
+          "rightThumbMetacarpal",
+          "rightThumbProximal",
+          "rightUpperArm"
+        ],
+        "triangles": {
+          "leftSkinCap": 117,
+          "rightSkinCap": 117,
+          "leftSkinArm": 413,
+          "rightSkinArm": 413,
+          "leftFingers": 903,
+          "leftPalm": 182,
+          "rightFingers": 903,
+          "rightPalm": 182,
+          "bodice": 1936,
+          "leftSleeveCap": 66,
+          "leftSleeveArm": 1414,
+          "rightSleeveCap": 68,
+          "rightSleeveArm": 1412,
+          "outerSkirt": 2880,
+          "collar": 6240,
+          "bow": 2788,
+          "sash": 4296,
+          "underskirt": 1536
+        },
+        "motions": {
+          "idle": {
+            "checkedFrames": 181,
+            "framesWithCrossings": 0,
+            "framesWithInsideVertices": 0,
+            "trianglePairTests": 2253605,
+            "contacts": {},
+            "inside": {}
+          },
+          "think": {
+            "checkedFrames": 217,
+            "framesWithCrossings": 0,
+            "framesWithInsideVertices": 0,
+            "trianglePairTests": 2303207,
+            "contacts": {},
+            "inside": {}
+          },
+          "crossed_arms": {
+            "checkedFrames": 163,
+            "framesWithCrossings": 0,
+            "framesWithInsideVertices": 0,
+            "trianglePairTests": 2419671,
+            "contacts": {},
+            "inside": {}
+          },
+          "drowsy": {
+            "checkedFrames": 193,
+            "framesWithCrossings": 0,
+            "framesWithInsideVertices": 0,
+            "trianglePairTests": 2281471,
+            "contacts": {},
+            "inside": {}
+          },
+          "peek": {
+            "checkedFrames": 169,
+            "framesWithCrossings": 0,
+            "framesWithInsideVertices": 0,
+            "trianglePairTests": 1928016,
+            "contacts": {},
+            "inside": {}
+          },
+          "wave": {
+            "checkedFrames": 85,
+            "framesWithCrossings": 0,
+            "framesWithInsideVertices": 0,
+            "trianglePairTests": 904447,
+            "contacts": {},
+            "inside": {}
+          },
+          "stretch": {
+            "checkedFrames": 121,
+            "framesWithCrossings": 0,
+            "framesWithInsideVertices": 0,
+            "trianglePairTests": 1172430,
+            "contacts": {},
+            "inside": {}
+          },
+          "sigh": {
+            "checkedFrames": 91,
+            "framesWithCrossings": 0,
+            "framesWithInsideVertices": 0,
+            "trianglePairTests": 1079571,
+            "contacts": {},
+            "inside": {}
+          },
+          "flinch": {
+            "checkedFrames": 37,
+            "framesWithCrossings": 0,
+            "framesWithInsideVertices": 0,
+            "trianglePairTests": 358859,
+            "contacts": {},
+            "inside": {}
+          },
+          "nod": {
+            "checkedFrames": 46,
+            "framesWithCrossings": 0,
+            "framesWithInsideVertices": 0,
+            "trianglePairTests": 551927,
+            "contacts": {},
+            "inside": {}
+          },
+          "shake_head": {
+            "checkedFrames": 55,
+            "framesWithCrossings": 0,
+            "framesWithInsideVertices": 0,
+            "trianglePairTests": 666805,
+            "contacts": {},
+            "inside": {}
+          },
+          "tilt_head": {
+            "checkedFrames": 67,
+            "framesWithCrossings": 0,
+            "framesWithInsideVertices": 0,
+            "trianglePairTests": 779058,
+            "contacts": {},
+            "inside": {}
+          },
+          "headpat_enjoy": {
+            "checkedFrames": 67,
+            "framesWithCrossings": 0,
+            "framesWithInsideVertices": 0,
+            "trianglePairTests": 785497,
+            "contacts": {},
+            "inside": {}
+          },
+          "shy_fidget": {
+            "checkedFrames": 79,
+            "framesWithCrossings": 0,
+            "framesWithInsideVertices": 0,
+            "trianglePairTests": 777622,
+            "contacts": {},
+            "inside": {}
+          },
+          "cheer": {
+            "checkedFrames": 67,
+            "framesWithCrossings": 0,
+            "framesWithInsideVertices": 0,
+            "trianglePairTests": 630932,
+            "contacts": {},
+            "inside": {}
+          }
         }
       }
     }
@@ -229,10 +771,282 @@
     "motions/think.vrma": 53064,
     "motions/crossed_arms.vrma": 39052,
     "motions/drowsy.vrma": 55248,
+    "motions/peek.vrma": 73264,
     "motions/wave.vrma": 43356,
     "motions/stretch.vrma": 88832,
     "motions/sigh.vrma": 33808,
-    "motions/flinch.vrma": 39100
+    "motions/flinch.vrma": 39100,
+    "motions/nod.vrma": 20280,
+    "motions/shake_head.vrma": 20756,
+    "motions/tilt_head.vrma": 22428,
+    "motions/headpat_enjoy.vrma": 25560,
+    "motions/shy_fidget.vrma": 65268,
+    "motions/cheer.vrma": 66672
+  },
+  "motionPack": {
+    "profile": "atelier",
+    "count": 15,
+    "loops": [
+      "idle",
+      "think",
+      "crossed_arms",
+      "drowsy",
+      "peek"
+    ],
+    "oneShots": [
+      "wave",
+      "stretch",
+      "sigh",
+      "flinch",
+      "nod",
+      "shake_head",
+      "tilt_head",
+      "headpat_enjoy",
+      "shy_fidget",
+      "cheer"
+    ],
+    "files": {
+      "idle": {
+        "fps": 30,
+        "frames": 181,
+        "loop": true,
+        "bakedChannels": 12,
+        "heldChannels": 26,
+        "runtimeFacialChannels": 0,
+        "reservedTracks": {
+          "lookAt": 0,
+          "expressionPreset": 0,
+          "expressionCustom": 0,
+          "eyeOrJaw": 0
+        },
+        "hasHeadRotation": false,
+        "hasHipsTranslation": false
+      },
+      "think": {
+        "fps": 30,
+        "frames": 217,
+        "loop": true,
+        "bakedChannels": 10,
+        "heldChannels": 28,
+        "runtimeFacialChannels": 0,
+        "reservedTracks": {
+          "lookAt": 0,
+          "expressionPreset": 0,
+          "expressionCustom": 0,
+          "eyeOrJaw": 0
+        },
+        "hasHeadRotation": false,
+        "hasHipsTranslation": false
+      },
+      "crossed_arms": {
+        "fps": 30,
+        "frames": 163,
+        "loop": true,
+        "bakedChannels": 8,
+        "heldChannels": 30,
+        "runtimeFacialChannels": 0,
+        "reservedTracks": {
+          "lookAt": 0,
+          "expressionPreset": 0,
+          "expressionCustom": 0,
+          "eyeOrJaw": 0
+        },
+        "hasHeadRotation": false,
+        "hasHipsTranslation": false
+      },
+      "drowsy": {
+        "fps": 30,
+        "frames": 193,
+        "loop": true,
+        "bakedChannels": 12,
+        "heldChannels": 26,
+        "runtimeFacialChannels": 0,
+        "reservedTracks": {
+          "lookAt": 0,
+          "expressionPreset": 0,
+          "expressionCustom": 0,
+          "eyeOrJaw": 0
+        },
+        "hasHeadRotation": false,
+        "hasHipsTranslation": false
+      },
+      "peek": {
+        "fps": 30,
+        "frames": 169,
+        "loop": true,
+        "bakedChannels": 20,
+        "heldChannels": 26,
+        "runtimeFacialChannels": 0,
+        "reservedTracks": {
+          "lookAt": 0,
+          "expressionPreset": 0,
+          "expressionCustom": 0,
+          "eyeOrJaw": 0
+        },
+        "hasHeadRotation": true,
+        "hasHipsTranslation": true
+      },
+      "wave": {
+        "fps": 30,
+        "frames": 85,
+        "loop": false,
+        "bakedChannels": 19,
+        "heldChannels": 19,
+        "runtimeFacialChannels": 0,
+        "reservedTracks": {
+          "lookAt": 0,
+          "expressionPreset": 0,
+          "expressionCustom": 0,
+          "eyeOrJaw": 0
+        },
+        "hasHeadRotation": false,
+        "hasHipsTranslation": false
+      },
+      "stretch": {
+        "fps": 30,
+        "frames": 121,
+        "loop": false,
+        "bakedChannels": 37,
+        "heldChannels": 1,
+        "runtimeFacialChannels": 0,
+        "reservedTracks": {
+          "lookAt": 0,
+          "expressionPreset": 0,
+          "expressionCustom": 0,
+          "eyeOrJaw": 0
+        },
+        "hasHeadRotation": false,
+        "hasHipsTranslation": false
+      },
+      "sigh": {
+        "fps": 30,
+        "frames": 91,
+        "loop": false,
+        "bakedChannels": 11,
+        "heldChannels": 27,
+        "runtimeFacialChannels": 0,
+        "reservedTracks": {
+          "lookAt": 0,
+          "expressionPreset": 0,
+          "expressionCustom": 0,
+          "eyeOrJaw": 0
+        },
+        "hasHeadRotation": false,
+        "hasHipsTranslation": false
+      },
+      "flinch": {
+        "fps": 30,
+        "frames": 37,
+        "loop": false,
+        "bakedChannels": 38,
+        "heldChannels": 0,
+        "runtimeFacialChannels": 0,
+        "reservedTracks": {
+          "lookAt": 0,
+          "expressionPreset": 0,
+          "expressionCustom": 0,
+          "eyeOrJaw": 0
+        },
+        "hasHeadRotation": false,
+        "hasHipsTranslation": false
+      },
+      "nod": {
+        "fps": 30,
+        "frames": 46,
+        "loop": false,
+        "bakedChannels": 3,
+        "heldChannels": 36,
+        "runtimeFacialChannels": 0,
+        "reservedTracks": {
+          "lookAt": 0,
+          "expressionPreset": 0,
+          "expressionCustom": 0,
+          "eyeOrJaw": 0
+        },
+        "hasHeadRotation": true,
+        "hasHipsTranslation": false
+      },
+      "shake_head": {
+        "fps": 30,
+        "frames": 55,
+        "loop": false,
+        "bakedChannels": 3,
+        "heldChannels": 36,
+        "runtimeFacialChannels": 0,
+        "reservedTracks": {
+          "lookAt": 0,
+          "expressionPreset": 0,
+          "expressionCustom": 0,
+          "eyeOrJaw": 0
+        },
+        "hasHeadRotation": true,
+        "hasHipsTranslation": false
+      },
+      "tilt_head": {
+        "fps": 30,
+        "frames": 67,
+        "loop": false,
+        "bakedChannels": 4,
+        "heldChannels": 35,
+        "runtimeFacialChannels": 0,
+        "reservedTracks": {
+          "lookAt": 0,
+          "expressionPreset": 0,
+          "expressionCustom": 0,
+          "eyeOrJaw": 0
+        },
+        "hasHeadRotation": true,
+        "hasHipsTranslation": false
+      },
+      "headpat_enjoy": {
+        "fps": 30,
+        "frames": 67,
+        "loop": false,
+        "bakedChannels": 7,
+        "heldChannels": 32,
+        "runtimeFacialChannels": 0,
+        "reservedTracks": {
+          "lookAt": 0,
+          "expressionPreset": 0,
+          "expressionCustom": 0,
+          "eyeOrJaw": 0
+        },
+        "hasHeadRotation": true,
+        "hasHipsTranslation": false
+      },
+      "shy_fidget": {
+        "fps": 30,
+        "frames": 79,
+        "loop": false,
+        "bakedChannels": 38,
+        "heldChannels": 1,
+        "runtimeFacialChannels": 0,
+        "reservedTracks": {
+          "lookAt": 0,
+          "expressionPreset": 0,
+          "expressionCustom": 0,
+          "eyeOrJaw": 0
+        },
+        "hasHeadRotation": true,
+        "hasHipsTranslation": false
+      },
+      "cheer": {
+        "fps": 30,
+        "frames": 67,
+        "loop": false,
+        "bakedChannels": 45,
+        "heldChannels": 1,
+        "runtimeFacialChannels": 0,
+        "reservedTracks": {
+          "lookAt": 0,
+          "expressionPreset": 0,
+          "expressionCustom": 0,
+          "eyeOrJaw": 0
+        },
+        "hasHeadRotation": true,
+        "hasHipsTranslation": true
+      }
+    }
   },
   "gltfValidation": {
     "model.vrm": {
@@ -244,72 +1058,79 @@
       }
     },
     "motions/idle.vrma": {
-      "sha256": "351d65cf6f7083a8a0e427d105218897d38311bef2295407e2c9cc59fb493a25",
+      "sha256": "e5926c323ed507f5ae1c5882b6fe57f885cd7eb01b33e0e1e76577d1ce5ab124",
       "errors": 0,
       "warnings": {}
     },
     "motions/think.vrma": {
-      "sha256": "c0ee75d85727dfe41b75aada041b4b0289da753a9ccb01b1a094829f1b74d005",
+      "sha256": "a868778442bf107b9a7377d7ed76993effa79b84481d411454118eccf4bae0e5",
       "errors": 0,
       "warnings": {}
     },
     "motions/crossed_arms.vrma": {
-      "sha256": "e920f2e616e0cb1ab4b1f0010f198ad1cda5f330b24c3434d38926d11bd80f29",
+      "sha256": "63c58bbc105604aedfafcad5081224d9c634bff48185d4293e07a1492427c53d",
       "errors": 0,
       "warnings": {}
     },
     "motions/drowsy.vrma": {
-      "sha256": "6b9f18a778e291348d32ae07a998dd9e3f48273c1db81fc68d5c88580d29b148",
+      "sha256": "2eb3203f9525cc25648d2be6b8670b5c57c7de61afa4dcc0a37156b9d57e06ba",
+      "errors": 0,
+      "warnings": {}
+    },
+    "motions/peek.vrma": {
+      "sha256": "1558d60ef51ba21a63c77d212ecedbd033bf932354d67d37d47e9a023773708d",
       "errors": 0,
       "warnings": {}
     },
     "motions/wave.vrma": {
-      "sha256": "71e6e7ce9c085e74ef37848aee29e374f610f1f21ee933bb3b6e47af1c1ebeeb",
+      "sha256": "ab8a0f6983d3cab2ff314b7cac308d4382a517c1185cc653f2a1221a3491846b",
       "errors": 0,
       "warnings": {}
     },
     "motions/stretch.vrma": {
-      "sha256": "c33f93d26b0605485aa3ac8f47edd8aa887e86dfadd7ae7b9248038cb2f4bfd7",
+      "sha256": "ad96e50e173235e02fa1c79535609f0d4d8cd49fa47f35f516fa7fad93ae1939",
       "errors": 0,
       "warnings": {}
     },
     "motions/sigh.vrma": {
-      "sha256": "ad6ca8ab7fff463356e4ea8273076e2383744751f44f978b92f931d405551fc8",
+      "sha256": "83d4550f02b591719b26ffabf58d3184194866ec8bd918e6b42cf32d0f04676c",
       "errors": 0,
       "warnings": {}
     },
     "motions/flinch.vrma": {
-      "sha256": "5542000580e38d7212c2d35a18b6a9eb0bc9e0d4baf3ea65a11687d18be7274b",
+      "sha256": "4550c5b1da41aabe651724a2cf4b4ef28f8d8cdc58d70f694835c6be26f3db4b",
       "errors": 0,
       "warnings": {}
-    }
-  },
-  "comparisonToOatmeal": {
-    "matchingFaceAndHairPrimitives": {
-      "Face.baked": 10,
-      "Hair001.baked": 4
     },
-    "matchingAttributeIndexAndMorphArrays": 644,
-    "matchingOriginalEyeTextures": 6,
-    "matchingOriginalPresets": 18,
-    "previousOutfitSha256": "83fd7a771395790b1bf0d100b581f11c1394b241570d6a39e0f68939d8f79bfb",
-    "matchingFaceHairEyeAndBlushTextures": 19
-  },
-  "outfitReview": {
-    "full": {
-      "changedPixels": 135634,
-      "totalPixels": 505000,
-      "angle": 9
+    "motions/nod.vrma": {
+      "sha256": "4f43921fd0a0a128bd7361cedf5cb1b2a6f503bd7ae7836a56cd4baabe9ef060",
+      "errors": 0,
+      "warnings": {}
     },
-    "bust": {
-      "changedPixels": 220516,
-      "totalPixels": 657400,
-      "angle": 14
+    "motions/shake_head.vrma": {
+      "sha256": "356d3ac4d30ba126f535b85fe6cde1b7d52312e70bb15b3480567d573adbe560",
+      "errors": 0,
+      "warnings": {}
     },
-    "skirt": {
-      "changedPixels": 232597,
-      "totalPixels": 486400,
-      "angle": 27
+    "motions/tilt_head.vrma": {
+      "sha256": "7068d65073e72bf6a5c564b22a4e8506a25d91e0cfef7e9b5ce439b1459a31ed",
+      "errors": 0,
+      "warnings": {}
+    },
+    "motions/headpat_enjoy.vrma": {
+      "sha256": "53c6bd63d4f4a07de18b821b25b7fc07995d62943f640a6f054a978cf4cd98c6",
+      "errors": 0,
+      "warnings": {}
+    },
+    "motions/shy_fidget.vrma": {
+      "sha256": "2193193f6734d7f0f2b9e67913a25c524290637cd74eb3194bc2b09a26f54f98",
+      "errors": 0,
+      "warnings": {}
+    },
+    "motions/cheer.vrma": {
+      "sha256": "495c4cf32fc945668fd24b84b6532285b893817e40c9ba92d7762bf8d0ebf3eb",
+      "errors": 0,
+      "warnings": {}
     }
   }
 }

@@ -40,17 +40,25 @@ pnpm --filter @sofia/desktop test
 SOFIA_HOME=~/.sofia-dev SOFIA_DESKTOP_URL=ws://127.0.0.1:47999 pnpm --filter @sofia/desktop start
 ```
 
-在 macOS 上，关闭窗口或从 Dock 选择「退出」会隐藏窗口和 Dock 图标，Sofia 仍在菜单栏运行。选择菜单栏的 **显示 Sofia** 或重新打开应用，即可恢复窗口和 Dock 图标。Sofia 在前台时按 ⌘Q，或选择菜单栏的 **退出 Sofia**，会退出应用并停止托管的 daemon。独立启动的 daemon 会继续运行。按 ⌘, 可打开设置。菜单栏显示后台服务的状态和模式，例如「后台服务：运行中（应用托管）」。「外部运行」表示已连接到独立启动的服务。服务停止时可选择 **启动后台服务**，运行时可选择 **重启后台服务**。托管模式还提供 **停止后台服务**。
+在 macOS 上，关闭聊天窗口默认切换到桌宠模式（Overlay）。在「设置 → 外观」关闭此偏好后，关窗会隐藏形象。菜单栏的 **显示 Sofia** 恢复聊天窗口，**桌宠模式** 切换两种模式，**隐藏形象** 暂停显示。Sofia 在前台时按 ⌘Q，或选择菜单栏的 **退出 Sofia**，会退出应用并停止托管的 daemon。独立启动的 daemon 会继续运行。按 ⌘, 可打开设置。菜单栏还提供后台服务的状态与启停操作。
 
 ## 聊天窗口
 
-聊天窗口由立绘舞台与对话区组成。立绘贴齐舞台底边，以表情和动作回应，说话时身后浮现杏色光晕。拖动舞台或聊天顶栏可移动窗口。聊天顶栏显示「Sofia」，可收起或展开舞台，也可打开设置。使用自定义数据目录时顶栏显示 DEV 标记和目录名，悬停可查看完整路径。
+场景铺满整个聊天窗口。拖动顶栏可移动窗口，点击右上角的「场景」可选择布局和背景。背景默认「跟随主题」，浅色主题用「暖阳书房」，深色主题用「静谧夜空」。手动选择这两个场景中的任意一个，或选择「黄昏窗边」「柔和纯色」，即可固定背景。
 
-舞台默认在左侧，宽 300px，可在「设置 → 外观」切换方向与主题。拖动舞台边缘或用 Tab 选中分隔线后按左右方向键，可在 220–520px 之间调整宽度。窄窗口默认收起舞台，手动展开时舞台浮于聊天区上方。
+默认的「并排」布局在左边显示 Sofia 全身，脚下标有名字和状态，右边的半透明面板显示完整对话和输入框。「剧场」把镜头拉近，对话卡显示本轮 Sofia 的全部回复。你刚发的文字和图片在卡片上方。Sofia 主动发来消息时，卡片标有「主动留言」。点击顶栏的「对话记录」可在右侧查看完整记录，输入框随之移到记录下方。按 Esc 或再次点击「对话记录」即可返回本轮对话。
+
+右上角的「舞台」开关控制 Sofia 的形象。隐藏舞台后，场景仍在，对话面板居中，左上角显示头像、名字和状态。窗口窄于 600px 时会自动隐藏舞台，拉宽后恢复原先的选择。桌面应用中随时可点击「桌宠模式」切换到 Overlay。使用自定义数据目录时，悬停在顶栏的 DEV 标记上可查看完整路径。
+
+桌宠默认显示半身。Sofia 可以随回复改变表情、姿态、手势、视线和镜头距离。点按或抚摸头顶、脸颊、躯干和手会触发本地反应。切换窗口时保留表情、脸红和姿态。
+
+桌宠头顶依次显示实时对话。Sofia 的气泡靠左，自己的杏色气泡靠右。新消息出现时会滚到最新一条，也可向上滚动阅读长消息或较早的气泡。每条默认停留 10 秒后淡出，鼠标悬停或键盘焦点停在气泡区时暂停计时。在「设置 → 外观 → 形象与桌宠」可选 5、10、20、30 秒或常驻。开启「专注勿扰」会清空头顶气泡，并暂停显示新气泡与触碰唤醒。
+
+桌宠窗口默认使用标准尺寸（320×490px），外观设置中也可选小号（260×420px）或大号（380×560px）。悬停在桌宠上会显示底部三个图标，从左到右可拖动形象、打开快速回复、返回聊天窗口。拖动靠近屏幕边缘会吸附。单击气泡可快速回复，双击可返回聊天窗口。默认快捷键为 ⌘⇧S（Windows 和 Linux 为 Ctrl+Shift+S），可在外观设置更换或关闭。
 
 尚未选择主对话模型时，点击「去配置模型」进入模型设置。服务停止时可点击「启动后台服务」或打开「服务设置」。配置文件有误时，「去检查配置」会打开「高级」设置。其他启动错误可点击「重试启动」。两种错误都可通过「查看错误详情」打开「常规」查看服务日志。连接已运行的服务时，意外断开会自动重试，也可在消息区手动重连。
 
-消息居中排成一列，Sofia 的灰色气泡靠左，自己的浅杏色气泡靠右。悬停可见发送时间，跨天或相隔超过五分钟时显示时段分隔。主动发来的气泡上方标有「主动留言」。思考时流末显示三个跳动的点，开始说话后顶栏显示「正在输入…」。
+在完整对话中，Sofia 的灰色气泡靠左，自己的浅杏色气泡靠右。悬停可见发送时间，跨天或相隔超过五分钟时显示时段分隔。主动发来的气泡上方标有「主动留言」。Sofia 思考时会显示三个跳动的点，开始说话后状态变为「正在输入…」。
 
 在底部悬浮输入框中按 Enter 发送，Shift + Enter 换行。回复期间可点击停止按钮。可通过选择、粘贴或拖入添加最多 4 张图片。最长边超过 1600px 时会按比例缩放并以质量 0.85 编码为 WebP，必要时回退 JPEG。点击缩略图可放大，Esc 关闭预览。
 
@@ -60,7 +68,7 @@ SOFIA_HOME=~/.sofia-dev SOFIA_DESKTOP_URL=ws://127.0.0.1:47999 pnpm --filter @so
 
 | 分组 | 页面与操作 |
 | --- | --- |
-| 应用 | 「常规」显示服务模式、状态、PID、服务日志和数据目录，可启动、重启或停止托管服务。「外观」可设置主题、舞台方向及收起状态。 |
+| 应用 | 「常规」显示服务模式、状态、PID、服务日志和数据目录，可启动、重启或停止托管服务。「外观」可设置界面主题，在「陪伴舞台」选择布局、场景和是否显示舞台，也可调整桌宠的尺寸、气泡停留时长和勿扰状态。 |
 | 配置 | 「供应商」「模型」「扩展」「密钥」「高级」共用一份草稿。桌面窗口通过本地启动器读取配置与密钥状态，服务停止时也可编辑和保存。服务运行时可选择「仅保存（重启生效）」或「保存并重启服务」。 |
 | 陪伴与数据 | 「运行概览」显示当前运行状态、扩展状态和实时事件，可选择「停止当前运行」或「立即压缩」。「时间线」提供「对话卡片视图」和「明细检查视图」，可搜索记录、按会话或类型筛选、加载更早记录及预览图片。 |
 
@@ -78,13 +86,13 @@ SOFIA_HOME=~/.sofia-dev SOFIA_DESKTOP_URL=ws://127.0.0.1:47999 pnpm --filter @so
 | `daemon-manager.cjs` | 读取本地配置和 PID 锁，管理子进程的启动、重启、退出与最近 200 行输出 |
 | `daemon-log.cjs` | 读取 `daemon.log` 的最近 300 行，跟踪追加和轮转，将新增日志送到服务日志 |
 | `local-host.cjs` | 调用 daemon 与桌面扩展的接口，供窗口离线管理配置、扩展和密钥 |
-| `asset-protocol.cjs` | 将 `sofia-asset://avatars/` 请求解析为数据目录内的形象文件 |
+| `asset-protocol.cjs` | 解析 `sofia-asset://builtin/` 的内置资源与 `sofia-asset://avatars/` 的自定义资源 |
 | `scripts/package-mac.mjs` | 使用已安装的 Electron 打包并签名 macOS 应用 |
 | `index.html`、`vite.config.ts` | 严格 CSP 与相对资源路径，可直接用 `file://` 加载构建产物 |
 | `src/main.tsx`、`src/App.tsx`、`src/styles.css` | React 入口与平台样式、顶栏、主题配色、拖放遮罩和图片预览 |
-| `src/Stage.tsx`、`src/avatar/types.ts`、`src/avatar/placeholder.ts`、`src/avatar/sofia.png` | 挂载 `SofiaAvatar`，用当前手绘立绘呈现呼吸、表情、动作和说话光晕 |
+| `src/Stage.tsx`、`src/OverlayApp.tsx`、`src/avatar/` | 两种窗口共用 VRM 加载、动作混合、表情、触碰与渲染循环 |
 | `src/ChatStream.tsx`、`src/Composer.tsx` | 气泡、时段分隔、主动留言标签、历史翻页的滚动位置，以及输入、附件和停止控件 |
-| `src/preferences.ts` | 主题与舞台布局偏好 |
+| `src/preferences.ts` | 主题、舞台布局与背景，以及桌宠气泡停留时长的本地偏好 |
 | `src/config/`、`src/Overview.tsx`、`src/timeline/`、`src/PanelHost.tsx` | 共享配置草稿、运行概览、时间线与动态扩展页面 |
 | `src/useLauncher.ts`、`src/AppPreferences.tsx` | 启动器接口与应用偏好，通过独立的日志订阅更新服务日志 |
 | `src/useDesktop.ts`、`src/protocol.ts` | WebSocket 连接、自动重试、历史与实时消息解析、消息确认及回复状态 |
@@ -101,7 +109,9 @@ SOFIA_HOME=~/.sofia-dev SOFIA_DESKTOP_URL=ws://127.0.0.1:47999 pnpm --filter @so
 
 | type | 字段 | 行为 |
 |---|---|---|
-| `hello` | `expressions?`、`motions?`（名称数组），`historyLimit?` | 形象挂载后上报能力。服务向该窗口依次发送最新一页 `history` 和当前 `run_state`。重连时重新握手 |
+| `hello` | `capabilities: { emotions, postures, gestures }`（名称数组）、`presence: { mode, posture, emotion, blush, dnd }`、`historyLimit?` | 当前窗口在形象加载后上报能力与状态，服务依次返回最新一页 `history` 和当前 `run_state`。重连时重新握手 |
+| `presence` | `mode`、`posture`、`emotion`、`blush`、`dnd` | 更新桌面形象的当前状态 |
+| `touch` | `zone`、`kind`、`count` | 上报近期同一区域的点按或抚摸次数 |
 | `history` | `beforeSeq?`、`limit?` | 正整数游标只取严格早于该 seq 的消息。每页目标气泡数默认 40，可设为 1 到 100。同一 seq 的气泡整组返回，可能超过目标数 |
 | `say` | `text?`、`images?: { data, mimeType }[]`、`clientId?` | 图片 data 为纯 base64。服务接受前 8 张中的合法图片，每张受 `maxImageChars` 限制。有效内容生成 high 优先级的 Owner Signal，所有窗口收到确认 |
 | `stop` | 无 | 清空尚待发送的气泡并中止当前 Run。发送新的 `say` 会保留已排队的气泡 |
@@ -114,7 +124,7 @@ SOFIA_HOME=~/.sofia-dev SOFIA_DESKTOP_URL=ws://127.0.0.1:47999 pnpm --filter @so
 | `user_message` | `item`、`clientId?` | 广播 Owner 的消息。实时 item 的 seq 为 0，id 与 Signal 一致。发送窗口凭 clientId 确认已就地显示的气泡 |
 | `run_state` | `status`（`idle`、`thinking` 或 `speaking`）、`silenced?` | `thinking` 显示思考提示，`speaking` 显示「正在输入…」。桌面 Run 结束且已排队的气泡发完后回到 `idle`。成功消费 Owner 的消息且整轮没有发言时附带 `silenced`，静默提示约 5 秒 |
 | `reply_end` | `text`、`at`、`proactive?` | 每帧显示一个完整气泡。主动留言带 `proactive: true`。旧帧缺少时间戳时取窗口收到消息的时间 |
-| `expression`、`motion` | `name` | 交给形象接口处理 |
+| `cue` | `cue: { emotion?, blush?, posture?, gesture?, gaze?, distance? }` | 将同一个 Cue 中的各项变化一起交给形象 |
 | `error` | `message` | 显示行内错误提示。输入状态由 `run_state` 更新 |
 
 条目的 `role` 为 `"me"` 或 `"her"`，`at` 为 Unix 毫秒。`proactive` 仅出现在 `desktop_send` 发出的留言上。普通回复、旧版历史和 `user_message.item` 均可省略此字段。除握手、分页和单个请求错误外，实时消息广播给所有连接窗口。
@@ -129,7 +139,7 @@ SOFIA_HOME=~/.sofia-dev SOFIA_DESKTOP_URL=ws://127.0.0.1:47999 pnpm --filter @so
 
 ### 形象工具与历史
 
-`desktop_expression` 与 `desktop_motion` 的可选名称以最近一次 hello 为准。最后一个窗口断开时撤销这两个工具，桌面留言说明继续有效。工具与 Section 的变化在下一次 Run 生效。
+`desktop_act` 和气泡开头的 `[act: …]` 共用当前形象上报的能力。前者可单独驱动形象，后者随对应气泡演出。指令从显示的正文和回放的聊天记录中移除。当前窗口通过 `presence` 和 `touch` 更新桌面感知。
 
 历史直接从 Timeline 投影。扩展只读打开 `timeline.db`，按 seq 倒序扫描，以气泡数为分页目标，再按 seq 升序返回。同一条记录展开的气泡保留原顺序，共用 seq，各有稳定的 id。窗口按 id 去重，使用最早的 seq 作为下一页的 `beforeSeq`。即使一条记录的气泡跨过分页边界，仍会整组出现在同一页。
 
@@ -164,11 +174,9 @@ SOFIA_HOME=~/.sofia-dev SOFIA_DESKTOP_URL=ws://127.0.0.1:47999 pnpm --filter @so
 
 时间查询使用毫秒时间戳，`types` 和 `kinds` 使用逗号分隔。JSON 响应和 WebSocket 事件均省略图片的 base64，图片块保留 `type`、`mimeType`、空字符串 `data` 和原 base64 的字符数 `omitted`。Timeline 通过上面的二进制图片接口按需加载缩略图。Host 须为带监听端口的 `127.0.0.1` 或 `localhost`。Origin 可省略，携带时须为 `file://`、与 Host 匹配的 HTTP 来源、桌面扩展 `allowedOrigins` 中完整列出的 HTTP(S) 来源或启动时指定的开发来源。跨来源加载 Timeline 图片时使用 `crossOrigin="anonymous"` 发送 Origin。省略 Origin 的图片请求仅接受缺省、`same-origin` 或 `none` 的 `Sec-Fetch-Site`。页面通过 React 文本节点渲染外部数据，人设 Markdown 只生成受支持的 React 元素。
 
-## 接入 Live2D
+## 更换 VRM 形象
 
-实现 `src/avatar/types.ts` 的 `SofiaAvatar` 接口，在 `src/avatar/placeholder.ts` 导出该实例。可以在 `mount(container)` 中异步加载本地模型，挂载画布并填好 `expressions`、`motions`。挂载结束后窗口用这两组名称发送 hello。用 `setExpression` 和 `playMotion` 驱动模型，`setSpeaking` 接收 `run_state` 是否为 `speaking`，`unmount` 释放画布和模型资源。DevTools 中可用 `window.SofiaAvatar` 检查形象接口。
-
-将本地模型放在 `<SOFIA_HOME>/avatars/` 下。例如，Electron 渲染器可通过 `sofia-asset://avatars/sofia/model.vrm` 读取 `avatars/sofia/model.vrm`。协议仅允许用 GET 或 HEAD 读取该目录内的文件。可选的 `resize(width, height)` 和 `setTheme(theme)` 在模型挂载后接收容器尺寸和当前配色，之后随尺寸或配色变化更新。`theme` 的取值为 `light` 或 `dark`。
+「设置 → 外观 → 形象与桌宠」可选择内置形象或导入本地 VRM 文件。也可以把文件放到 `<SOFIA_HOME>/avatars/<名称>.vrm` 或 `<SOFIA_HOME>/avatars/<目录>/model.vrm`。内置的 15 个 VRMA 骨骼动作会适配所选形象，支持的表情取自该 VRM。外观设置还可调整桌宠尺寸、重置桌宠位置与管理快捷键。
 
 构建后可用隐藏窗口验证设置入口、形象挂载和启动器的停止状态。冒烟模式默认使用临时数据目录与临时 Electron 用户目录。
 

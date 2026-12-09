@@ -4,6 +4,7 @@ import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai"
 import type { ChannelDef } from "@sofia/core"
 import { afterEach, expect, it, vi } from "vitest"
 import { setup } from "../../core/test/harness.ts"
+import type { AvatarCue } from "../src/cue.ts"
 import type { DesktopChatItem } from "../src/history.ts"
 import desktop, { ROOM, type DesktopConfig } from "../src/index.ts"
 
@@ -26,6 +27,7 @@ vi.mock("ws", () => ({
 
 type Frame =
   | { type: "reply_end"; text: string; at: number; proactive?: boolean }
+  | { type: "cue"; cue: AvatarCue }
   | { type: "run_state"; status: "thinking" | "speaking" | "idle"; silenced?: boolean }
   | { type: "history"; items: DesktopChatItem[] }
   | { type: "reply_delta" | "user_message" | "error" }
@@ -45,6 +47,7 @@ class DesktopWindow extends EventEmitter {
     this.emit("close")
   }
   get replies() { return this.frames.filter((m) => m.type === "reply_end") }
+  get deliveries() { return this.frames.filter((m) => m.type === "cue" || m.type === "reply_end") }
   get states() { return this.frames.filter((m) => m.type === "run_state") }
   get visibleReplies() {
     return this.frames.flatMap((frame) => {
@@ -53,6 +56,8 @@ class DesktopWindow extends EventEmitter {
     })
   }
 }
+
+const hello = { type: "hello", capabilities: { emotions: ["shy"], postures: ["think"], gestures: ["nod"] } }
 
 let cleanup: (() => Promise<void>) | undefined
 afterEach(async () => {
@@ -155,6 +160,43 @@ it("首条已弹出但 assistant 尚未落盘时，重连窗口能连续看全�
   expect(reopened?.visibleReplies).toEqual(["test", "more", "last"])
 })
 
+it.each([true, false])("动作随气泡依次发出，独立动作不占气泡或停顿，重连只看已发正文（增量 %s）", async (stream) => {
+  const t = await boot({}, stream)
+  const window = new DesktopWindow()
+  window.receive(hello)
+  const raw = "[act: nod]\n\n[act: shy] 一\n\n[act: blush]\n\n[act: think] 二\n\n[act: nod]"
+  t.reply(raw)
+  const at = Date.now()
+  window.receive({ type: "say", text: "讲两句" })
+  await vi.advanceTimersByTimeAsync(0)
+  const first = [
+    { type: "cue", cue: { gesture: "nod" } },
+    { type: "cue", cue: { emotion: "shy" } },
+    { type: "reply_end", text: "一", at },
+    { type: "cue", cue: { blush: true } },
+  ]
+  expect(window.deliveries).toEqual(first)
+  expect(t.entries(["assistant"])[0]?.data).toMatchObject({ content: [{ type: "text", text: raw }] })
+  const reopened = new DesktopWindow()
+  reopened.receive(hello)
+  expect(reopened.visibleReplies).toEqual(["一"])
+  await vi.advanceTimersByTimeAsync(111)
+  expect(window.deliveries).toEqual(first)
+  await vi.advanceTimersByTimeAsync(1)
+  const rest = [
+    { type: "cue", cue: { posture: "think" } },
+    { type: "reply_end", text: "二", at: at + 112 },
+    { type: "cue", cue: { gesture: "nod" } },
+  ]
+  expect(window.deliveries).toEqual([...first, ...rest])
+  expect(reopened.deliveries).toEqual(rest)
+  expect(window.states.at(-1)?.status).toBe("idle")
+  const history = new DesktopWindow()
+  history.receive(hello)
+  expect(history.visibleReplies).toEqual(["一", "二"])
+  expect(history.deliveries).toEqual([])
+})
+
 it("首条留言已弹出但工具结果尚未落盘时，重连窗口能连续看全这批留言", async () => {
   const t = await boot()
   const original = new DesktopWindow()
@@ -193,7 +235,8 @@ it("stop 清掉未发气泡、计时器和状态，下一次回复独立发送",
   const t = await boot()
   const abort = vi.spyOn(t.kernel, "abortRun")
   const window = new DesktopWindow()
-  t.reply("一\n\n二\n\n三", "收到")
+  window.receive(hello)
+  t.reply("一\n\n[act: nod] 二\n\n[act: blush]", "收到")
   window.receive({ type: "say", text: "来三条" })
   await vi.advanceTimersByTimeAsync(0)
   expect(window.replies.map((m) => m.text)).toEqual(["一"])
@@ -204,6 +247,7 @@ it("stop 清掉未发气泡、计时器和状态，下一次回复独立发送",
   window.receive({ type: "say", text: "继续" })
   await vi.advanceTimersByTimeAsync(1000)
   expect(window.replies.map((m) => m.text)).toEqual(["一", "收到"])
+  expect(window.frames.filter((frame) => frame.type === "cue")).toEqual([])
 })
 
 it("出错、中止、静默都丢弃未发出的尾巴；shutdown 取消发泡计时器", async () => {
@@ -228,22 +272,34 @@ it("普通回复与主动留言按同一队列发出，工具结果保存每条�
   const t = await boot()
   const window = new DesktopWindow()
   const at = Date.now()
+  window.receive(hello)
+  const messages = ["  [act: shy] 三  ", "", "[act: blush]", "[act: nod] 四"]
   t.reply(fauxAssistantMessage([
     { type: "text", text: "一\n\n二" },
-    fauxToolCall("desktop_send", { messages: ["  三  ", "", "四"] }),
+    fauxToolCall("desktop_send", { messages }),
   ], { stopReason: "toolUse" }), "[[NO_REPLY]]")
   window.receive({ type: "say", text: "分开发" })
   await vi.advanceTimersByTimeAsync(336)
   await t.kernel.whenIdle()
-  expect(window.replies).toEqual([
+  expect(window.deliveries).toEqual([
     { type: "reply_end", text: "一", at },
     { type: "reply_end", text: "二", at: at + 112 },
+    { type: "cue", cue: { emotion: "shy" } },
     { type: "reply_end", text: "三", at: at + 224, proactive: true },
+    { type: "cue", cue: { blush: true } },
+    { type: "cue", cue: { gesture: "nod" } },
     { type: "reply_end", text: "四", at: at + 336, proactive: true },
   ])
   expect(t.entries(["toolResult"])[0]?.data).toMatchObject({
-    isError: false, details: { room: ROOM.id, messages: [{ text: "三", at: at + 224 }, { text: "四", at: at + 336 }] },
+    isError: false, content: [{ type: "text", text: "已发送到桌面" }],
+    details: { room: ROOM.id, messages: [{ text: "三", at: at + 224 }, { text: "四", at: at + 336 }] },
   })
+  expect(t.entries(["assistant"])[0]?.data).toMatchObject({
+    content: [{ type: "text" }, { type: "toolCall", arguments: { messages } }],
+  })
+  const reopened = new DesktopWindow()
+  reopened.receive(hello)
+  expect(reopened.visibleReplies).toEqual(["一", "二", "三", "四"])
   expect(window.states.at(-1)).toEqual({ type: "run_state", status: "idle" })
 })
 
@@ -282,14 +338,18 @@ it("第二条的间隔在配置值的 ±15% 内浮动", async () => {
 it("无效的桌面留言参数返回工具错误，窗口收不到气泡", async () => {
   const t = await boot()
   const window = new DesktopWindow()
-  const invalid: Parameters<typeof fauxToolCall>[1][] = [{ text: "旧参数" }, { messages: [] }, { messages: ["   "] }, { messages: Array(11).fill("超限") }]
+  window.receive(hello)
+  const invalid: Parameters<typeof fauxToolCall>[1][] = [
+    { text: "旧参数" }, { messages: [] }, { messages: ["   "] },
+    { messages: ["[act: nod]", " ", "[act: blush]"] }, { messages: Array(11).fill("超限") },
+  ]
   for (const args of invalid) {
     t.reply(fauxAssistantMessage([fauxToolCall("desktop_send", args)], { stopReason: "toolUse" }), "[[NO_REPLY]]")
     t.heartbeat()
     await vi.advanceTimersByTimeAsync(0)
     expect(t.entries(["toolResult"]).at(-1)?.data).toMatchObject({ toolName: "desktop_send", isError: true })
   }
-  expect(window.replies).toHaveLength(0)
+  expect(window.deliveries).toEqual([])
 })
 
 it("桌面静默提示只发一次，后台主动留言发完后恢复普通 idle", async () => {

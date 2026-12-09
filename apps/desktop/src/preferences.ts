@@ -4,8 +4,20 @@ type Theme = "system" | "light" | "dark"
 const prefix = "sofia.desktop."
 const darkMedia = matchMedia("(prefers-color-scheme: dark)")
 const narrowMedia = matchMedia("(max-width: 599px)")
-export const MIN_STAGE_WIDTH = 220
-export const MAX_STAGE_WIDTH = 520
+export const stageLayouts = [
+  { value: "side", label: "并排" },
+  { value: "theater", label: "剧场" },
+] as const
+export const stageScenes = [
+  { value: "auto", label: "跟随主题" },
+  { value: "sunlit", label: "暖阳书房" },
+  { value: "dusk", label: "黄昏窗边" },
+  { value: "night", label: "静谧夜空" },
+  { value: "minimal", label: "柔和纯色" },
+] as const
+export type StageScene = typeof stageScenes[number]["value"]
+export const bubbleDurations = [5, 10, 20, 30, 0] as const
+export type OverlayBubbleSeconds = typeof bubbleDurations[number]
 
 function localEndpoint(value: string) {
   try {
@@ -29,53 +41,69 @@ function subscribeDarkMode(update: () => void) {
   return () => darkMedia.removeEventListener("change", update)
 }
 
+function useStoredPreference<T extends string | number | boolean>(key: string, parse: (value: string | null) => T) {
+  const [value, setValue] = useState(() => parse(readPreference(key)))
+  useEffect(() => {
+    function sync(event: StorageEvent) {
+      if (event.key === prefix + key || event.key === null) setValue(parse(event.newValue))
+    }
+    window.addEventListener("storage", sync)
+    return () => window.removeEventListener("storage", sync)
+  }, [key, parse])
+  function save(next: T) {
+    writePreference(key, String(next))
+    setValue(next)
+  }
+  return [value, save] as const
+}
+
 export function useTheme() {
-  const [theme, updateTheme] = useState<Theme>(() => {
-    const saved = readPreference("theme")
-    return saved === "light" || saved === "dark" ? saved : "system"
-  })
+  const [theme, setTheme] = useStoredPreference("theme", readTheme)
   const systemDark = useSyncExternalStore(subscribeDarkMode, () => darkMedia.matches)
   const resolvedTheme = theme === "system" ? (systemDark ? "dark" : "light") : theme
   useLayoutEffect(() => { document.documentElement.dataset.theme = resolvedTheme }, [resolvedTheme])
-  function setTheme(next: Theme) {
-    writePreference("theme", next)
-    updateTheme(next)
-  }
   function cycle() { setTheme(({ system: "light", light: "dark", dark: "system" } as const)[theme]) }
   return { theme, resolvedTheme, cycle, setTheme }
 }
 
-export function clampStageWidth(width: number) {
-  return Number.isFinite(width) ? Math.min(MAX_STAGE_WIDTH, Math.max(MIN_STAGE_WIDTH, width)) : 300
-}
-export function readStageWidth() {
-  return clampStageWidth(Number(readPreference("stageWidth")?.trim() || NaN))
-}
-export function readStageSide(): "left" | "right" {
-  return readPreference("stageSide") === "right" ? "right" : "left"
+function readTheme(value: string | null): Theme {
+  return value === "light" || value === "dark" ? value : "system"
 }
 
+function parseStageLayout(value: string | null) {
+  return value === "theater" ? "theater" : "side"
+}
+
+function parseStageCollapsed(value: string | null) {
+  return value === "true"
+}
+
+export function parseStageScene(value: string | null): StageScene {
+  return stageScenes.find(scene => scene.value === value)?.value ?? "auto"
+}
+
+export function parseOverlayBubbleSeconds(value: string | null): OverlayBubbleSeconds {
+  return bubbleDurations.find(seconds => String(seconds) === value) ?? 10
+}
+
+export function useOverlayBubbleSeconds() {
+  return useStoredPreference("overlayBubbleSeconds", parseOverlayBubbleSeconds)
+}
+
+function subscribeNarrow(update: () => void) {
+  narrowMedia.addEventListener("change", update)
+  return () => narrowMedia.removeEventListener("change", update)
+}
+
+const isNarrow = () => narrowMedia.matches
+
 export function useStageLayout() {
-  const [collapsed, setCollapsed] = useState(() => narrowMedia.matches || readPreference("stageCollapsed") === "true")
-  const [stageWidth, setStageWidth] = useState(readStageWidth)
-  const [stageSide, updateSide] = useState(readStageSide)
-  useEffect(() => {
-    const update = () => setCollapsed(narrowMedia.matches || readPreference("stageCollapsed") === "true")
-    narrowMedia.addEventListener("change", update)
-    return () => narrowMedia.removeEventListener("change", update)
-  }, [])
+  const narrow = useSyncExternalStore(subscribeNarrow, isNarrow, isNarrow)
+  const [collapsed, setCollapsed] = useStoredPreference("stageCollapsed", parseStageCollapsed)
+  const [stageLayout, setStageLayout] = useStoredPreference("stageLayout", parseStageLayout)
+  const [stageScene, setStageScene] = useStoredPreference("stageScene", parseStageScene)
   function toggle() {
-    writePreference("stageCollapsed", String(!collapsed))
     setCollapsed(!collapsed)
   }
-  function saveWidth(width: number) {
-    const next = clampStageWidth(width)
-    writePreference("stageWidth", String(next))
-    setStageWidth(next)
-  }
-  function setStageSide(next: "left" | "right") {
-    writePreference("stageSide", next)
-    updateSide(next)
-  }
-  return { collapsed, toggle, stageWidth, saveWidth, stageSide, setStageSide }
+  return { collapsed: narrow || collapsed, narrow, toggle, stageLayout, setStageLayout, stageScene, setStageScene }
 }

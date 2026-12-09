@@ -17,11 +17,13 @@ it.each([false, true])("同一条记录的气泡整组翻页，保留原顺序�
   })
   // 四个空格开头的代码行不会开启 Markdown 围栏。
   const older = assistant("    ```\n\n早安")
-  const code = "~~~\n\n~~~"
-  const reply = assistant("第一条\n  \n" + code + "\n\n  第三条  ")
+  const code = "~~~\n\n[act: blush]\n~~~"
+  const raw = "[act: nod]\n\n[act: smile,\n blush] 第一条\n  \n" + code + "\n\n[act: unknown]\n\n  第三条  "
+  const reply = assistant(raw)
+  const messages = [{ text: "[act: nod]" }, { text: "[act: smile] 留言一", at: 100 }, { text: "留言二", at: 105 }]
   const proactive = timeline.append({
     type: "toolResult", room: "elsewhere",
-    data: { toolName: "desktop_send", details: { messages: [{ text: "留言一", at: 100 }, { text: "留言二", at: 105 }] } },
+    data: { toolName: "desktop_send", details: { messages } },
   })
   timeline.append({ type: "toolResult", data: { toolName: "desktop_send", details: { text: "旧格式" } } })
 
@@ -36,6 +38,9 @@ it.each([false, true])("同一条记录的气泡整组翻页，保留原顺序�
   expect(readHistory(source, 1)).toEqual({ items: notes, hasMore: true })
   expect(readHistory(source, 3)).toEqual({ items: [...replies, ...notes], hasMore: true })
   expect(readHistory(source, 1, proactive.seq)).toEqual({ items: replies, hasMore: true })
+  expect(readHistory(source, 1, proactive.seq, new Map([[reply.id, { sent: 1 }]]))).toEqual({
+    items: [replies[0]], hasMore: true,
+  })
   expect(readHistory(source, 1, reply.seq)).toEqual({
     items: [
       { seq: older.seq, id: older.id + "#0", at: older.at, role: "her", text: "```" },
@@ -43,4 +48,6 @@ it.each([false, true])("同一条记录的气泡整组翻页，保留原顺序�
     ], hasMore: false,
   })
   expect(readHistory(source, 1, older.seq)).toEqual({ items: [], hasMore: false })
+  expect(timeline.query({ types: ["assistant"] }).at(-1)?.data).toMatchObject({ content: [{ text: raw }] })
+  expect(timeline.query({ types: ["toolResult"] })[0]?.data).toMatchObject({ details: { messages } })
 })

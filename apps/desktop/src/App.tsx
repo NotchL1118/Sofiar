@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import * as Dialog from "@radix-ui/react-dialog"
-import { ImagePlus, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, Settings as SettingsIcon, X } from "lucide-react"
-import { Stage } from "./Stage"
+import { ImagePlus, X } from "lucide-react"
+import { WindowBar } from "./Stage"
+import { SpeechCard } from "./SpeechCard"
+import { AvatarView } from "./AvatarView"
 import { ChatStream } from "./ChatStream"
 import { Composer, useAttachments } from "./Composer"
 import { Settings, type SettingsPage } from "./Settings"
 import { imageUrl } from "./images"
 import type { ChatImage } from "./protocol"
-import { defaultUrl, useStageLayout, useTheme } from "./preferences"
-import { useDesktop } from "./useDesktop"
-import { useLauncher, type Launcher } from "./useLauncher"
+import { useStageLayout, useTheme } from "./preferences"
+import { useAvatarSession } from "./useAvatarSession"
+import type { Launcher } from "./useLauncher"
 
 function ServiceBanner({ launcher, openSettings, reportError }: {
   launcher: Launcher
@@ -37,16 +39,16 @@ function ServiceBanner({ launcher, openSettings, reportError }: {
 }
 
 export function App() {
-  const launcher = useLauncher()
-  const url = launcher?.desktopUrl ?? defaultUrl
+  const { launcher, presence, active, desktop, url, onReady } = useAvatarSession("stage")
+  const api = window.sofiaLauncher
   const theme = useTheme()
   const layout = useStageLayout()
-  const { collapsed, stageSide } = layout
-  const [avatarReady, setAvatarReady] = useState(false)
-  const onReady = useCallback(() => setAvatarReady(true), [])
-  const ready = avatarReady && (!window.sofiaLauncher || !!launcher)
-  const enabled = ready && (!launcher || launcher.status === "running" || launcher.status === "starting")
-  const desktop = useDesktop(url, enabled)
+  const { collapsed, stageLayout, stageScene } = layout
+  const windowLayout = collapsed ? "plain" : stageLayout
+  const scene = stageScene === "auto" ? (theme.resolvedTheme === "dark" ? "night" : "sunlit") : stageScene
+  const [showHistory, setShowHistory] = useState(false)
+  const historyOpen = windowLayout === "theater" && showHistory
+  const historyButton = useRef<HTMLButtonElement>(null)
   const uploads = useAttachments(desktop.reportError)
   const [lightbox, setLightbox] = useState<ChatImage | null>(null)
   const opener = useRef<HTMLElement | null>(null)
@@ -68,7 +70,7 @@ export function App() {
     setView("chat")
     requestAnimationFrame(() => settingsButton.current?.focus())
   }, [])
-  useEffect(() => window.sofiaLauncher?.onOpenSettings(() => openSettings()), [openSettings])
+  useEffect(() => api?.onOpenSettings(() => openSettings()), [api, openSettings])
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       if (event.defaultPrevented || event.isComposing) return
@@ -77,60 +79,62 @@ export function App() {
         openSettings()
       } else if (event.key === "Escape" && view === "settings") {
         closeSettings()
+      } else if (event.key === "Escape" && historyOpen && lightbox === null) {
+        setShowHistory(false)
+        historyButton.current!.focus()
       }
     }
     window.addEventListener("keydown", onKeyDown)
     return () => window.removeEventListener("keydown", onKeyDown)
-  }, [openSettings, closeSettings, view])
-  const StageIcon = stageSide === "left" ? (collapsed ? PanelLeftOpen : PanelLeftClose) : (collapsed ? PanelRightOpen : PanelRightClose)
-  const connected = enabled && desktop.connection === "online"
+  }, [openSettings, closeSettings, view, historyOpen, lightbox])
+  const connected = active && desktop.connection === "online"
   const status = desktop.chat.runState
+  const statusText = status === "idle" ? "在线" : status === "thinking" ? "正在思考…" : "正在输入…"
 
   return <>
-    <div className={`desktop-app${collapsed ? " is-collapsed" : ""}`} data-stage-side={stageSide} inert={view === "settings"}>
-      <Stage runState={status} expression={desktop.expression} motion={desktop.motion} onReady={onReady}
-        resolvedTheme={theme.resolvedTheme} stageSide={stageSide} onSwitchSide={() => layout.setStageSide(stageSide === "left" ? "right" : "left")}
-        stageWidth={layout.stageWidth} onSaveWidth={layout.saveWidth} />
-      <main className="chat-pane" id="chat-pane" tabIndex={-1}
-        onDragEnter={event => {
-          if (!event.dataTransfer.types.includes("Files")) return
-          event.preventDefault()
-          dragDepth.current++
-          setDragging(true)
-        }}
-        onDragOver={event => {
-          if (event.dataTransfer.types.includes("Files")) { event.preventDefault(); event.dataTransfer.dropEffect = "copy" }
-        }}
-        onDragLeave={event => {
-          event.preventDefault()
-          if (--dragDepth.current <= 0) { dragDepth.current = 0; setDragging(false) }
-        }}
-        onDrop={event => {
-          event.preventDefault()
-          dragDepth.current = 0
-          setDragging(false)
-          uploads.addFiles(Array.from(event.dataTransfer.files))
-        }}>
-        <header className="chat-header">
-          <button type="button" className="icon-button stage-toggle" aria-expanded={!collapsed} aria-controls="stage"
-            title={collapsed ? "展开陪伴舞台" : "收起陪伴舞台"} aria-label={collapsed ? "展开陪伴舞台" : "收起陪伴舞台"} onClick={layout.toggle}><StageIcon /></button>
-          <div className="header-room">
-            Sofia
-            {status !== "idle" && <span role="status" className="run-indicator">{status === "thinking" ? "正在思考…" : "正在输入…"}</span>}
-          </div>
-          <div className="header-tools">{launcher && !launcher.isDefaultHome && <span className="dev-badge" title={`当前使用独立数据目录：${launcher.home}`}>
-            DEV · {launcher.home.split(/[\\/]/).filter(Boolean).at(-1) ?? launcher.home}
-          </span>}
-            <button type="button" ref={settingsButton} className="icon-button settings-trigger" title="设置 (⌘,)" aria-label="打开设置"
-              onClick={() => openSettings()}><SettingsIcon /></button>
-          </div>
-        </header>
-        <ChatStream desktop={desktop} preview={preview} />
-        {launcher && launcher.status !== "running" && <ServiceBanner launcher={launcher} openSettings={openSettings} reportError={desktop.reportError} />}
-        <Composer uploads={uploads} connected={connected} active={status !== "idle"}
-          say={desktop.say} stop={desktop.stop} preview={preview} />
-        {dragging && <div className="drop-overlay"><ImagePlus size={30} /><span>松开以添加图片</span></div>}
+    <div className="desktop-app" data-layout={windowLayout} data-scene={scene} data-history={historyOpen || undefined} inert={view === "settings"}
+      onDragEnter={event => {
+        if (!event.dataTransfer.types.includes("Files")) return
+        event.preventDefault()
+        dragDepth.current++
+        setDragging(true)
+      }}
+      onDragOver={event => {
+        if (event.dataTransfer.types.includes("Files")) { event.preventDefault(); event.dataTransfer.dropEffect = "copy" }
+      }}
+      onDragLeave={event => {
+        event.preventDefault()
+        if (--dragDepth.current <= 0) { dragDepth.current = 0; setDragging(false) }
+      }}
+      onDrop={event => {
+        event.preventDefault()
+        dragDepth.current = 0
+        setDragging(false)
+        uploads.addFiles(Array.from(event.dataTransfer.files))
+      }}>
+      {view === "chat" && <WindowBar layout={layout} statusText={statusText} devHome={launcher && !launcher.isDefaultHome ? launcher.home : undefined}
+        historyOpen={historyOpen} historyButton={historyButton} toggleHistory={() => setShowHistory(open => !open)}
+        openOverlay={api && (() => api.setPresenceMode("overlay").catch(error => desktop.reportError(error.message)))}
+        settingsButton={settingsButton} openSettings={openSettings} />}
+      <aside className="stage" id="stage" hidden={collapsed} aria-label="陪伴舞台">
+        {active && presence && <AvatarView mode="stage" modelUrl={presence.modelUrl}
+          view={{ visible: !collapsed && view === "chat", runState: status, speaking: desktop.speaking,
+            theme: theme.resolvedTheme, stageSide: "left", framing: stageLayout === "theater" ? "theater" : "full", snappedEdge: presence.snappedEdge }}
+          initialCue={{ emotion: presence.emotion, blush: presence.blush, posture: presence.posture }}
+          lastCue={desktop.lastCue} onReady={onReady} onTouch={desktop.sendTouch} />}
+        {windowLayout === "side" && <div className="stage-nameplate">Sofia<span className="stage-status" role="status">{statusText}</span></div>}
+      </aside>
+      {windowLayout === "theater" && !historyOpen && <SpeechCard desktop={desktop} statusText={statusText} preview={preview} />}
+      <main className="chat-pane" id="chat-pane" tabIndex={-1}>
+        {historyOpen && <h2 className="history-heading">对话记录</h2>}
+        {(windowLayout !== "theater" || historyOpen) && <ChatStream desktop={desktop} preview={preview} />}
+        <div className="chat-dock">
+          {launcher && launcher.status !== "running" && <ServiceBanner launcher={launcher} openSettings={openSettings} reportError={desktop.reportError} />}
+          <Composer uploads={uploads} connected={connected} active={status !== "idle"}
+            say={desktop.say} stop={desktop.stop} preview={preview} />
+        </div>
       </main>
+      {dragging && <div className="drop-overlay"><ImagePlus size={30} /><span>松开以添加图片</span></div>}
       <Dialog.Root open={lightbox !== null} onOpenChange={open => { if (!open) setLightbox(null) }}>
         <Dialog.Portal>
           {/* The viewport already owns scrolling. A CSS backdrop keeps the modal compatible with style-src 'self'. */}
@@ -146,7 +150,7 @@ export function App() {
         </Dialog.Portal>
       </Dialog.Root>
     </div>
-    {page && <Settings page={page} onNavigate={setPage} active={view === "settings"} close={closeSettings} launcher={launcher}
+    {page && <Settings page={page} onNavigate={setPage} active={active && view === "settings"} close={closeSettings} launcher={launcher} presence={presence}
       theme={theme} layout={layout} desktopUrl={url} />}
   </>
 }

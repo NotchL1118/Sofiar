@@ -8,7 +8,6 @@ import { Overview } from "./Overview"
 import PanelHost from "./PanelHost"
 import Timeline from "./timeline/Timeline"
 import { useAdmin } from "./useAdmin"
-import type { Launcher } from "./useLauncher"
 
 const application = [
   { id: "general", label: "常规", icon: <Settings2 size={16} /> },
@@ -27,26 +26,25 @@ const observations = [
 ] as const
 export type SettingsPage = typeof application[number]["id"] | ConfigPage | typeof observations[number]["id"] | `p/${string}`
 
-interface Props extends AppearanceProps {
+interface Props extends Omit<AppearanceProps, "notify"> {
   page: SettingsPage
   onNavigate: (page: SettingsPage) => void
   active: boolean
   close: () => void
-  launcher: Launcher | null
   desktopUrl: string
 }
 
-export function Settings({ page, onNavigate, active, close, launcher, desktopUrl, theme, layout }: Props) {
-  const running = launcher ? launcher.status === "running" : !window.sofiaLauncher
+export function Settings({ page, onNavigate, active, close, launcher, presence, desktopUrl, theme, layout }: Props) {
+  const running = presence?.mode === "stage" && (launcher ? launcher.status === "running" : !window.sofiaLauncher)
   const httpUrl = launcher?.httpUrl ?? new URL(desktopUrl).origin.replace(/^ws/, "http")
   const admin = useAdmin(httpUrl, new URL("/api/events", desktopUrl).href, running)
   const [toast, setToast] = useState<{ message: string; error: boolean } | null>(null)
   const notify = useCallback((message: string, error = false) => setToast({ message, error }), [])
   useEffect(() => {
-    if (!toast) return
+    if (!toast || presence?.mode !== "stage") return
     const timer = setTimeout(() => setToast(null), toast.error ? 10000 : 5000)
     return () => clearTimeout(timer)
-  }, [toast])
+  }, [toast, presence?.mode])
   const scroll = useRef<HTMLDivElement>(null)
   const back = useRef<HTMLButtonElement>(null)
   useLayoutEffect(() => { if (active) back.current?.focus() }, [active])
@@ -110,13 +108,13 @@ export function Settings({ page, onNavigate, active, close, launcher, desktopUrl
       {configPage && <ConfigHeader page={configPage} editor={editor} running={configRunning} />}
       <div className="settings-scroll" ref={scroll}><div className="settings-content">
         <div hidden={page !== "general"}>
-          <General visible={active && page === "general"} launcher={launcher} goModels={goModels} notify={notify} />
+          {presence?.mode === "stage" && <General visible={active && page === "general"} launcher={launcher} goModels={goModels} notify={notify} />}
         </div>
-        {page === "appearance" && <Appearance theme={theme} layout={layout} />}
+        {page === "appearance" && <Appearance theme={theme} layout={layout} launcher={launcher} presence={presence} notify={notify} />}
         <div hidden={!configPage}>
           <ConfigCenter page={configPage} onNavigate={onNavigate} editor={editor} running={configRunning} notify={notify} />
         </div>
-        {runtimeContent()}
+        {presence?.mode === "stage" && runtimeContent()}
       </div></div>
       {toast && <div className={`settings-toast${toast.error ? " bad" : ""}`} role={toast.error ? "alert" : "status"}>
         {toast.error ? <CircleAlert size={16} /> : <Check size={16} />}{toast.message}

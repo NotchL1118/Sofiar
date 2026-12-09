@@ -4,15 +4,15 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { VRMLoaderPlugin } from '@pixiv/three-vrm'
 import { createVRMAnimationClip, VRMAnimationLoaderPlugin } from '@pixiv/three-vrm-animation'
 import { checkPickingAndCameras } from './picking.mjs'
-import { renderFaceReview } from './face-review.mjs'
-import { renderHeadViews } from './head-views.mjs'
-import { renderHairMotion } from './hair-motion.mjs'
-import { renderOutfitReview } from './outfit-review.mjs'
+import { renderOutfit } from './outfit.mjs'
+import { checkMotionClearance } from './motion-clearance.mjs'
+import { inspectMotionFile, inspectEndpoints } from './motion-audit.mjs'
+import { createMotionSheet } from './motion-sheet.mjs'
+import { loopingMotions } from './motion-pack.mjs'
 
 const loader = new GLTFLoader()
 loader.register(parser => new VRMLoaderPlugin(parser))
 loader.register(parser => new VRMAnimationLoaderPlugin(parser))
-const loops = new Set(['idle', 'think', 'crossed_arms', 'drowsy'])
 const requiredPresets = ['neutral', 'happy', 'angry', 'sad', 'relaxed', 'surprised',
   'blink', 'blinkLeft', 'blinkRight', 'aa', 'ih', 'ou', 'ee', 'oh']
 const sideBones = ['Shoulder', 'UpperArm', 'LowerArm', 'Hand', 'UpperLeg', 'LowerLeg', 'Foot',
@@ -24,7 +24,7 @@ const pos = node => node.getWorldPosition(new THREE.Vector3())
 const raw = (vrm, name) => vrm.humanoid.getRawBoneNode(name)
 const round = number => Math.round(number * 10000) / 10000
 
-async function inspectModel(gltf, check, full) {
+async function inspectModel(gltf, check) {
   const { vrm } = gltf.userData
   const json = gltf.parser.json
   const ext = json.extensions.VRMC_vrm
@@ -36,7 +36,7 @@ async function inspectModel(gltf, check, full) {
     const mode = primitive.mode ?? 4
     return sum + (mode === 4 ? n / 3 : mode === 5 || mode === 6 ? n - 2 : 0)
   }, 0), 0)
-  check(triangles > 0 && (!full || triangles <= 50000), 'triangle budget: ' + triangles)
+  check(triangles > 0 && triangles <= 50000, 'triangle budget: ' + triangles)
   const skins = new Set()
   const weightedBones = new Set()
   const textureSizes = new Set()
@@ -56,7 +56,7 @@ async function inspectModel(gltf, check, full) {
     const texture = await gltf.parser.getDependency('texture', i)
     const { width, height } = texture.image
     textureSizes.add(width + '×' + height)
-    check(width > 0 && height > 0 && (!full || (width <= 2048 && height <= 2048)), 'texture size ' + i + ': ' + width + '×' + height)
+    check(width > 0 && height > 0 && width <= 2048 && height <= 2048, 'texture size ' + i + ': ' + width + '×' + height)
   }
   check(skins.size > 0 && weightedBones.size >= 10, 'humanoid mesh is skinned')
   const headY = pos(raw(vrm, 'head')).y
@@ -67,40 +67,38 @@ async function inspectModel(gltf, check, full) {
     const lateral = (wrist.x - arm.x) * (side === 'left' ? 1 : -1)
     check(lateral > headY * 0.15 && Math.abs(wrist.y - arm.y) < lateral * 0.22, 'VRM +Z T-pose / ' + side + ' arm')
   }
-  if (full) {
-    for (const bone of productionBones) check(Boolean(raw(vrm, bone)), 'required bone ' + bone)
-    const look = ext.lookAt
-    check(look?.type === 'expression' || (look?.type === 'bone' && bones.leftEye && bones.rightEye), 'lookAt mapping')
-    for (const preset of requiredPresets) {
-      const expr = vrm.expressionManager?.presetExpressionMap[preset]
-      check(expr && (preset === 'neutral' || expr.binds.length > 0), 'bound preset ' + preset)
-    }
-    check(vrm.expressionManager?.customExpressionMap.blush?.binds.length > 0, 'independent custom blush')
-    for (const material of json.materials ?? []) {
-      check(material.extensions?.VRMC_materials_mtoon?.specVersion === '1.0', 'MToon on ' + material.name)
-    }
-    const physics = json.extensions.VRMC_springBone
-    const headNodes = new Set()
-    function collectHeadNodes(index) {
-      headNodes.add(index)
-      for (const child of json.nodes[index].children ?? []) collectHeadNodes(child)
-    }
-    collectHeadNodes(bones.head.node)
-    const hairChains = (physics?.springs ?? []).filter(s => headNodes.has(s.joints[0]?.node))
-    check(hairChains.length > 0, 'hair chains descend from the head')
-    const referencedColliders = new Set()
-    for (const spring of hairChains) {
-      check(spring.joints.length >= 2 && spring.colliderGroups?.length, 'spring chain and colliders on ' + spring.name)
-      for (const group of spring.colliderGroups ?? []) {
-        for (const index of physics.colliderGroups[group].colliders) referencedColliders.add(physics.colliders[index].node)
-      }
-    }
-    for (const name of ['head', 'neck', 'upperChest', 'leftShoulder', 'rightShoulder']) {
-      check(referencedColliders.has(bones[name]?.node), 'referenced hair collider ' + name)
-    }
-    const joints = [...(vrm.springBoneManager?.joints ?? [])].filter(j => raw(vrm, 'head').getObjectById(j.bone.id))
-    check(joints.length > 0 && joints.some(j => weightedBones.has(j.bone)), 'spring bones drive skinned hair')
+  for (const bone of productionBones) check(Boolean(raw(vrm, bone)), 'required bone ' + bone)
+  const look = ext.lookAt
+  check(look?.type === 'expression' || (look?.type === 'bone' && bones.leftEye && bones.rightEye), 'lookAt mapping')
+  for (const preset of requiredPresets) {
+    const expr = vrm.expressionManager?.presetExpressionMap[preset]
+    check(expr && (preset === 'neutral' || expr.binds.length > 0), 'bound preset ' + preset)
   }
+  check(vrm.expressionManager?.customExpressionMap.blush?.binds.length > 0, 'independent custom blush')
+  for (const material of json.materials ?? []) {
+    check(material.extensions?.VRMC_materials_mtoon?.specVersion === '1.0', 'MToon on ' + material.name)
+  }
+  const physics = json.extensions.VRMC_springBone
+  const headNodes = new Set()
+  function collectHeadNodes(index) {
+    headNodes.add(index)
+    for (const child of json.nodes[index].children ?? []) collectHeadNodes(child)
+  }
+  collectHeadNodes(bones.head.node)
+  const hairChains = (physics?.springs ?? []).filter(s => headNodes.has(s.joints[0]?.node))
+  check(hairChains.length > 0, 'hair chains descend from the head')
+  const referencedColliders = new Set()
+  for (const spring of hairChains) {
+    check(spring.joints.length >= 2 && spring.colliderGroups?.length, 'spring chain and colliders on ' + spring.name)
+    for (const group of spring.colliderGroups ?? []) {
+      for (const index of physics.colliderGroups[group].colliders) referencedColliders.add(physics.colliders[index].node)
+    }
+  }
+  for (const name of ['head', 'neck', 'upperChest', 'leftShoulder', 'rightShoulder']) {
+    check(referencedColliders.has(bones[name]?.node), 'referenced hair collider ' + name)
+  }
+  const joints = [...(vrm.springBoneManager?.joints ?? [])].filter(j => raw(vrm, 'head').getObjectById(j.bone.id))
+  check(joints.length > 0 && joints.some(j => weightedBones.has(j.bone)), 'spring bones drive skinned hair')
   return { triangles, skinCount: skins.size, weightedBoneCount: weightedBones.size, mappedBones: Object.keys(bones).length,
     headHeightMetres: round(headY), textures: [...textureSizes], materials: json.materials?.length ?? 0,
     springJoints: vrm.springBoneManager?.joints.size ?? 0, colliders: vrm.springBoneManager?.colliders.length ?? 0 }
@@ -128,18 +126,10 @@ function createStudio() {
     let height = h * 1.35
     if (shot === 'portrait') { height = h * 0.69; target.y = h * 0.87 }
     if (shot === 'face') { height = h * 0.30; target.y = h * 1.045 }
-    if (shot === 'face-review') { height = h * 0.276; target.y = h * 1.044 }
-    if (shot === 'head-review') { height = h * 0.305; target.y = h * 1.042 }
     if (shot === 'smile-portrait') { height = h * 0.394; target.y = h * 0.99 }
-    if (shot === 'sample-bust') { height = h * 0.36; target.y = h * 1.001 }
     if (shot === 'welcome') {
       height = h * 0.77
       target.set(-h * 0.039, h * 0.834, 0)
-    }
-    if (shot === 'motion') {
-      const highest = Math.max(h * 1.2, ...['leftHand', 'rightHand'].map(n => pos(raw(vrm, n)).y + h * 0.12))
-      target.y = highest * 0.5
-      height = highest * 1.13
     }
     const distance = height * 0.5 / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))
     const angle = THREE.MathUtils.degToRad(degrees)
@@ -156,14 +146,7 @@ function createStudio() {
     rim.color.set(night ? 0xb4cdfa : 0xdae8fc)
     rim.intensity = night ? 1 : 0.65
     rim.position.set(2, 3, -2)
-    if (shot === 'sample-bust') {
-      ambient.color.set(0xffffff)
-      ambient.intensity = 0.85
-      key.color.set(0xfffbf7)
-      key.intensity = 1.45
-      rim.intensity = 0.35
-    }
-    if (shot === 'face-review' || shot === 'smile-portrait' || shot === 'head-review') {
+    if (shot === 'smile-portrait') {
       ambient.color.set(0xfff6ef)
       ambient.intensity = 0.93
       key.position.set(-3.8, 3.2, 4)
@@ -171,11 +154,6 @@ function createStudio() {
       key.intensity = 1.75
       rim.color.set(0xe2e7ef)
       rim.intensity = 0.58
-    }
-    if (shot === 'head-review') {
-      const up = new THREE.Vector3(0, 1, 0)
-      key.position.applyAxisAngle(up, angle)
-      rim.position.applyAxisAngle(up, angle)
     }
   }
 
@@ -316,7 +294,10 @@ function checkExpressions(vrm, studio, check, sheet) {
   return deltas
 }
 
-function checkMotion(vrm, motion, name, check, full, snapshot) {
+// These interactions have frame-specific head, hand or hip pose assertions.
+const interactivePoses = new Set(['peek', 'nod', 'shake_head', 'tilt_head', 'headpat_enjoy', 'shy_fidget', 'cheer'])
+
+function checkMotion(vrm, motion, name, check, idleClip) {
   const clip = createVRMAnimationClip(motion, vrm)
   check(clip.duration > 0 && clip.tracks.length > 0, 'playable clip ' + name)
   check(!motion.lookAtTrack && !motion.expressionTracks.preset.size && !motion.expressionTracks.custom.size,
@@ -327,10 +308,15 @@ function checkMotion(vrm, motion, name, check, full, snapshot) {
   action.clampWhenFinished = true
   action.play()
   const start = new Map()
-  let maxTravel = 0
+  let maxTravel = 0, maxHeadAngle = 0
+  const startHead = new THREE.Quaternion()
   let highestHand = -Infinity, highestBothHands = -Infinity, nearestFace = Infinity, furthestCrossing = -Infinity
-  for (let i = 0; i <= 12; i++) {
-    mixer.setTime(clip.duration * i / 12)
+  const measured = interactivePoses.has(name)
+  const samples = measured ? Math.round(clip.duration * 30) : 12
+  const headPoses = []
+  const forward = new THREE.Vector3(), up = new THREE.Vector3()
+  for (let i = 0; i <= samples; i++) {
+    mixer.setTime(clip.duration * i / samples)
     vrm.update(1 / 60)
     vrm.scene.updateMatrixWorld(true)
     for (const bone of ['head', 'leftHand', 'rightHand', 'leftFoot', 'rightFoot']) {
@@ -345,44 +331,62 @@ function checkMotion(vrm, motion, name, check, full, snapshot) {
     highestBothHands = Math.max(highestBothHands, Math.min(left.y, right.y) / head.y)
     nearestFace = Math.min(nearestFace, Math.min(head.distanceTo(left), head.distanceTo(right)) / head.y)
     furthestCrossing = Math.max(furthestCrossing, (right.x - left.x) / head.y)
-    if (i === (name === 'flinch' ? 3 : 6)) snapshot?.()
-  }
-  check(maxTravel > 0.0001, 'measurable animation motion: ' + name)
-  if (loops.has(name)) {
-    for (const track of clip.tracks) {
-      const stride = track.getValueSize()
-      const first = track.values.slice(0, stride)
-      const last = track.values.slice(-stride)
-      const delta = stride === 4 ? new THREE.Quaternion(...first).angleTo(new THREE.Quaternion(...last)) :
-        Math.hypot(...first.map((v, i) => v - last[i]))
-      check(delta < 0.015, 'loop pose seam ' + name + '/' + track.name)
-      const times = track.times
-      if (times.length > 2) {
-        function velocity(index) {
-          const dt = times[index + 1] - times[index]
-          const a = track.values.slice(index * stride, (index + 1) * stride)
-          const b = track.values.slice((index + 1) * stride, (index + 2) * stride)
-          if (stride === 3) return new THREE.Vector3(...b).sub(new THREE.Vector3(...a)).divideScalar(dt)
-          const rotation = new THREE.Quaternion(...a).invert().multiply(new THREE.Quaternion(...b))
-          return new THREE.Vector3(rotation.x, rotation.y, rotation.z).multiplyScalar(2 * Math.sign(rotation.w) / dt)
-        }
-        const discontinuity = velocity(0).distanceTo(velocity(times.length - 2))
-        check(discontinuity < (stride === 4 ? 0.6 : 0.15), 'loop velocity seam ' + name + '/' + track.name)
-      }
+    const headRotation = raw(vrm, 'head').getWorldQuaternion(new THREE.Quaternion())
+    if (!i) startHead.copy(headRotation)
+    maxHeadAngle = Math.max(maxHeadAngle, startHead.angleTo(headRotation))
+    if (measured) {
+      const relative = headRotation.multiply(startHead.clone().invert())
+      forward.set(0, 0, 1).applyQuaternion(relative)
+      up.set(0, 1, 0).applyQuaternion(relative)
+      const degrees = THREE.MathUtils.radToDeg
+      headPoses.push({ pitch: degrees(Math.asin(-forward.y)), yaw: degrees(Math.atan2(forward.x, forward.z)),
+        roll: degrees(Math.atan2(-up.x, up.y)), hipsY: pos(raw(vrm, 'hips')).y,
+        handGap: pos(raw(vrm, 'leftIndexDistal')).distanceTo(pos(raw(vrm, 'rightIndexDistal'))),
+        handsBehind: Math.min(pos(raw(vrm, 'hips')).z-left.z, pos(raw(vrm, 'hips')).z-right.z),
+        handsForward: Math.min(left.z, right.z), lowerHandY: Math.min(left.y, right.y) })
     }
   }
-  if (full && name === 'idle') {
+  check(maxTravel > 0.0001 || maxHeadAngle > 0.002, 'measurable animation motion: ' + name)
+  const endpoints = inspectEndpoints(name, vrm, clip, idleClip, check)
+  if (name === 'idle') {
     check(start.get('leftHand').y < start.get('head').y * 0.8, 'idle lowers arms from T-pose')
   }
   if (name === 'think') check(nearestFace < 0.22, 'think brings a hand toward the face')
   if (name === 'crossed_arms') check(furthestCrossing > 0.015, 'crossed arms overlap across the chest')
   if (name === 'wave') check(highestHand > 0.93, 'wave lifts a hand beside the face')
   if (name === 'stretch') check(highestBothHands > 1.05, 'stretch raises both hands above the head')
+  const poseSamples = {}
+  if (measured) {
+    const range = key => [Math.min(...headPoses.map(v => v[key])), Math.max(...headPoses.map(v => v[key]))].map(round)
+    for (const key of ['pitch', 'yaw', 'roll']) poseSamples[key + 'Degrees'] = range(key)
+    const at = fraction => headPoses[Math.round(fraction * samples)]
+    if (name === 'nod') {
+      const dips = headPoses.filter((v, i) => i && i < samples && v.pitch > 6 && v.pitch > headPoses[i-1].pitch && v.pitch >= headPoses[i+1].pitch)
+      poseSamples.downwardNods = dips.length
+      check(dips.length === 2, 'nod has two distinct downward beats')
+    } else if (name === 'shake_head') {
+      check(poseSamples.yawDegrees[0] < -10 && poseSamples.yawDegrees[1] > 10, 'shake_head turns in both directions')
+    } else if (name === 'tilt_head') {
+      check(Math.abs(at(.42).roll) > 12 && Math.abs(at(.42).roll-at(.62).roll) < 2, 'tilt_head holds its lateral tilt')
+    } else if (name === 'headpat_enjoy') {
+      check(Math.abs(at(.435).roll) > 12 && Math.abs(at(.435).yaw-at(.615).yaw) > 4, 'headpat_enjoy leans and reverses the head rub')
+    } else if (name === 'peek') {
+      poseSamples.minimumHandsBehindHipsMetres = range('handsBehind')[0]
+      check(poseSamples.minimumHandsBehindHipsMetres > .07, 'peek keeps both hands behind the hips')
+    } else if (name === 'shy_fidget') {
+      poseSamples.fingertipGapMetres = round(at(.52).handGap)
+      check(at(.52).handGap < .10 && at(.52).handsForward > .10, 'shy_fidget brings hands together in front')
+    } else if (name === 'cheer') {
+      poseSamples.hipBounceMetres = round(range('hipsY')[1] - range('hipsY')[0])
+      check(at(.335).lowerHandY - at(0).lowerHandY > .24 && poseSamples.hipBounceMetres > .009, 'cheer raises both hands and bounces')
+    }
+  }
   action.stop()
   mixer.uncacheRoot(vrm.scene)
   vrm.humanoid.resetNormalizedPose()
   vrm.update(0)
-  return { duration: round(clip.duration), tracks: clip.tracks.length, maxJointTravelMetres: round(maxTravel) }
+  return { ...(measured && { poseSamples }), duration: round(clip.duration), tracks: clip.tracks.length, maxJointTravelMetres: round(maxTravel),
+    maxHeadRotationDegrees: round(THREE.MathUtils.radToDeg(maxHeadAngle)), endpoints }
 }
 
 function poseForPreview(vrm, idle) {
@@ -451,15 +455,16 @@ function renderWelcome(vrm, wave, studio) {
   return renderSmile(vrm, studio, 'welcome', 8, 0.65, 0.25)
 }
 
-window.sofiaFaceReview = (sample = false) => renderFaceReview(loader, createStudio(), poseForPreview, sample)
-window.sofiaHeadReview = (file, bare) => renderHeadViews(loader, createStudio(), poseForPreview, file, bare)
-window.sofiaHairMotionReview = file => renderHairMotion(loader, createStudio(), poseForPreview, file)
-window.sofiaOutfitReview = () => renderOutfitReview(loader, createStudio())
-
-window.sofiaQA = async ({ models, previewOnly, motions }) => {
+window.sofiaQA = async ({ previewOnly, motions }) => {
   const report = { failures: [], models: {}, images: {}, bytes: {} }
   const studio = createStudio()
   const clips = new Map()
+  const motionFiles = {}
+  if (!previewOnly) report.motionPack = {
+    profile: 'atelier', count: motions.length,
+    loops: motions.filter(name => loopingMotions.has(name)), oneShots: motions.filter(name => !loopingMotions.has(name)),
+    files: motionFiles,
+  }
   for (const name of motions) {
     const gltf = await loader.loadAsync('/assets/motions/' + name + '.vrma')
     const ext = gltf.parser.json.extensions?.VRMC_vrm_animation
@@ -467,61 +472,66 @@ window.sofiaQA = async ({ models, previewOnly, motions }) => {
       throw new Error('Expected one VRMA 1.0 humanoid animation: ' + name)
     }
     clips.set(name, gltf.userData.vrmAnimations[0])
+    if (!previewOnly) motionFiles[name] = await inspectMotionFile(name, gltf, (ok, message) => {
+      const failure = name + ': ' + message
+      if (!ok && !report.failures.includes(failure)) report.failures.push(failure)
+    })
   }
-  for (const file of models) {
-    const gltf = await loader.loadAsync('/assets/' + file)
-    const { vrm } = gltf.userData
-    if (!vrm?.humanoid) throw new Error('VRM humanoid loader failed for ' + file)
-    const check = (ok, message) => {
-      if (!ok && !report.failures.includes(file + ': ' + message)) report.failures.push(file + ': ' + message)
-    }
-    const full = file === 'model.vrm'
-    studio.scene.add(vrm.scene)
-    const model = report.models[file] = {}
-    if (!previewOnly) {
-      Object.assign(model, await inspectModel(gltf, check, full))
-      if (full) {
-        poseForPreview(vrm, clips.get('idle'))
-        const sheet = createSheet(4, 3, 150, 200)
-        model.expressionChangedPixels = checkExpressions(vrm, studio, check, sheet)
-        report.images.expressions = sheet.image()
-        vrm.humanoid.resetNormalizedPose()
-        vrm.update(0)
-        model.hairMovement = checkHairMovement(vrm, check)
-      }
-      model.motions = {}
-      const sheet = full ? createSheet(4, 2, 195, 260) : null
-      for (const [name, clip] of clips) {
-        model.motions[name] = checkMotion(vrm, clip, name, check, full, sheet ? () => {
-          studio.renderer.setSize(270, 360)
-          studio.frame(vrm, 'motion', 12)
-          studio.render()
-          sheet.add(name, studio.renderer.domElement)
-        } : null)
-      }
-      if (sheet) report.images.motions = sheet.image()
-    }
-    poseForPreview(vrm, clips.get('idle'))
-    studio.renderer.setSize(540, 720)
-    studio.frame(vrm, 'full')
-    model.alpha = inspectAlpha(studio, check)
-    if (full && !previewOnly) Object.assign(model, checkPickingAndCameras(vrm, studio, check))
-    if (full) {
-      for (const [name, shot, angle, night] of [
-        ['day-full-front', 'full', 0, false], ['day-portrait-front', 'portrait', 0, false],
-        ['night-full-three-quarter', 'full', 32, true], ['night-portrait-three-quarter', 'portrait', 32, true],
-        ['day-portrait-profile', 'portrait', 80, false],
-      ]) {
-        studio.frame(vrm, shot, angle, night)
-        report.images[name] = studio.image()
-      }
-      vrm.humanoid.resetNormalizedPose()
-      poseForPreview(vrm)
-      report.images.portrait = renderSmile(vrm, studio, 'smile-portrait', 4, 0.80, 0.20)
-      if (clips.has('wave')) report.images.welcome = renderWelcome(vrm, clips.get('wave'), studio)
-    }
-    studio.scene.remove(vrm.scene)
+  const gltf = await loader.loadAsync('/assets/model.vrm')
+  const { vrm } = gltf.userData
+  if (!vrm?.humanoid) throw new Error('VRM humanoid loader failed for model.vrm')
+  const check = (ok, message) => {
+    const failure = 'model.vrm: ' + message
+    if (!ok && !report.failures.includes(failure)) report.failures.push(failure)
   }
+  studio.scene.add(vrm.scene)
+  const model = report.models['model.vrm'] = {}
+  const idle = clips.get('idle')
+  const idleClip = createVRMAnimationClip(idle, vrm)
+  if (!previewOnly) {
+    Object.assign(model, await inspectModel(gltf, check))
+    poseForPreview(vrm, idle)
+    const sheet = createSheet(4, 3, 150, 200)
+    model.expressionChangedPixels = checkExpressions(vrm, studio, check, sheet)
+    report.images.expressions = sheet.image()
+    vrm.humanoid.resetNormalizedPose()
+    vrm.update(0)
+    model.hairMovement = checkHairMovement(vrm, check)
+    // Exercise the full-body poses before measuring hair and alpha in idle.
+    model.motions = {}
+    for (const [name, motion] of clips) {
+      if (!interactivePoses.has(name)) model.motions[name] = checkMotion(vrm, motion, name, check, idleClip)
+    }
+  }
+
+  poseForPreview(vrm, idle)
+  studio.renderer.setSize(540, 720)
+  studio.frame(vrm, 'full')
+  model.alpha = inspectAlpha(studio, check)
+  if (!previewOnly) Object.assign(model, checkPickingAndCameras(vrm, studio, check))
+  for (const [name, shot, angle, night] of [
+    ['day-full-front', 'full', 0, false], ['day-portrait-front', 'portrait', 0, false],
+    ['night-full-three-quarter', 'full', 32, true], ['night-portrait-three-quarter', 'portrait', 32, true],
+    ['day-portrait-profile', 'portrait', 80, false],
+  ]) {
+    studio.frame(vrm, shot, angle, night)
+    report.images[name] = studio.image()
+  }
+  vrm.humanoid.resetNormalizedPose()
+  poseForPreview(vrm)
+  report.images.portrait = renderSmile(vrm, studio, 'smile-portrait', 4, 0.80, 0.20)
+  report.images.welcome = renderWelcome(vrm, clips.get('wave'), studio)
+  if (!previewOnly) {
+    for (const [name, motion] of clips) {
+      if (interactivePoses.has(name)) model.motions[name] = checkMotion(vrm, motion, name, check, idleClip)
+    }
+    const sheet = createMotionSheet(clips.size)
+    for (const [name, motion] of clips) model.motions[name].preview = sheet.add(name, vrm, motion, studio, check)
+    report.images.motions = sheet.image()
+    model.motionClearance = checkMotionClearance(vrm, clips, check)
+  }
+  studio.scene.remove(vrm.scene)
   studio.renderer.dispose()
+  Object.assign(report.images, renderOutfit(vrm, createStudio()))
   return report
 }

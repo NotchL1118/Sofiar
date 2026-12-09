@@ -1,6 +1,6 @@
 # Sofia 动作
 
-孔雀蓝礼装的 [动作目录](../../../design/vrm/sofia-atelier/motions/) 包含 15 个 30 FPS 原创骨骼动作。5 个循环姿态在首尾平滑衔接；10 个单次动作以同一 `idle` 姿态起落。播放器按 `animations[0].extras.loop` 选择播放方式，跨姿态切换可做短交叉淡化。点头、摇头等互动使用头颈骨骼；眼球跟随、表情及口型由客户端驱动。
+孔雀蓝礼装的 [动作目录](../../../design/vrm/sofia-atelier/motions/) 包含 15 个 30 FPS 原创骨骼动作。5 个循环姿态在首尾平滑衔接，10 个单次动作以同一 `idle` 姿态起落。播放器按 `animations[0].extras.loop` 选择播放方式，跨姿态切换可做短交叉淡化。点头、摇头等互动使用头颈骨骼，眼球跟随、表情及口型由客户端驱动。
 
 | 文件 | 时长 | 播放 |
 | --- | ---: | --- |
@@ -22,13 +22,15 @@
 
 ## 重建与验收
 
-在仓库根目录运行以下命令。生成器使用 Python 3.10+ 标准库，从正式模型的 T 姿势测量骨长，求手臂姿势并烘焙 `VRMC_vrm_animation`。骨长会影响托腮、抱臂等接触位置。
+从仓库根目录运行以下命令。生成器使用 Python 3.10+ 标准库，默认读取礼服版的 [model.vrm](../../../design/vrm/sofia-atelier/model.vrm)，将 15 个动作写入模型旁的 `motions/`。可用 `--model` 指定同一模型的其他位置，用 `--out` 在空目录中重建。
 
 ```sh
-python3 tools/vrm-pipeline/motions/generate.py --model design/vrm/sofia-atelier/model.vrm --out design/vrm/sofia-atelier/motions
+python3 tools/vrm-pipeline/motions/generate.py
 ```
 
-生成器校验姿态和循环接缝。完整校验加载礼装 VRM 和全部 15 个 VRMA，在 Three.js 中检查实际姿态与服装间距，并更新[动作预览](../../../design/vrm/sofia-atelier/previews/motions.png)。校验需要独立目录的 Node 依赖与本机 Chrome 或 Chromium。
+八个基础动作的躯干、手指和手臂均由 Python 编舞逐帧计算。它们的 VRMA 记录[创作参考骨架](authoring_rig.json)，每行依次是骨名、父骨名及相对父骨的三轴静态偏移（米）。求解礼服的袖口、领结和裙摆间隙时使用实际模型的骨长。其余七个互动动作读取本次生成的 `idle` 首帧，以实际模型骨架烘焙。一次干净重建仅需本目录的源码、参考骨架和礼服模型。
+
+生成器校验姿态和循环接缝。完整校验加载礼装 VRM 和全部 15 个 VRMA，在 Three.js 中逐帧检查手、手臂及衣袖与礼装的交叠。下列命令生成[动作预览](../../../design/vrm/sofia-atelier/previews/motions.png)，通过后写入[验收报告](../../../design/vrm/sofia-atelier/verification.json)。校验需要独立目录的 Node 依赖与本机 Chrome 或 Chromium。
 
 ```sh
 npm ci --prefix tools/vrm-pipeline/qa

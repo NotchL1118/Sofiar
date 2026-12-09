@@ -2,10 +2,12 @@ import { once } from "node:events"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai"
-import { createKernel, createModelRuntime, type Signal, type SofiaEvent } from "@sofia/core"
+import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai"
+import type { ExtensionDef, HookMap, Signal } from "@sofia/core"
 import { afterEach, expect, it, vi } from "vitest"
 import { WebSocket } from "ws"
+import { deferred, fakeChannel, room, say, setup, userText } from "../../core/test/harness.ts"
+import type { AvatarCue } from "../src/cue.ts"
 import type { DesktopChatItem } from "../src/history.ts"
 import desktop, { ROOM } from "../src/index.ts"
 import { startDesktop } from "./server.ts"
@@ -17,27 +19,24 @@ type Frame =
   | { type: "reply_end"; text: string; proactive?: boolean; at?: number }
   | { type: "user_message"; item: DesktopChatItem; clientId?: string }
   | { type: "error"; message: string }
-  | { type: "expression" | "motion"; name: string }
+  | { type: "cue"; cue: AvatarCue }
 
 let cleanup: (() => Promise<void>) | undefined
 afterEach(async () => {
   await cleanup?.()
+  vi.restoreAllMocks()
   cleanup = undefined
 })
 
-async function boot(onDisk = false) {
-  const faux = fauxProvider({ tokenSize: { min: 1, max: 1 } })
-  const models = createModels()
-  models.setProvider(faux.provider)
+async function boot(onDisk = false, beforeDesktop: ExtensionDef[] = []) {
   const home = mkdtempSync(join(tmpdir(), "sofia-desktop-"))
-  const kernel = createKernel({
+  const t = setup({
     home,
     dbPath: onDisk ? join(home, "timeline.db") : ":memory:",
-    models: createModelRuntime(models, { model: faux.getModel() }),
-    extensions: [{ def: desktop, config: { port: 0, pacing: { enabled: false }, maxImageChars: 12, allowedOrigins: ["http://localhost:5173"] } }],
+    faux: { tokenSize: { min: 1, max: 1 } },
+    extensions: [...beforeDesktop, { def: desktop, config: { port: 0, pacing: { enabled: false }, maxImageChars: 12, allowedOrigins: ["http://localhost:5173"] } }],
   })
-  const events: SofiaEvent[] = []
-  kernel.events.subscribe((e) => events.push(e))
+  const { kernel } = t
   cleanup = async () => {
     await kernel.stop()
     rmSync(home, { recursive: true, force: true })
@@ -80,8 +79,11 @@ async function boot(onDisk = false) {
     priority: "low",
     content: [{ type: "text", text: "内部提醒" }],
   })
-  return { faux, kernel, events, connect, heartbeat, server }
+  const signals = () => kernel.timeline.query({ types: ["signal"] }).map(e => e.data as Signal)
+  return { ...t, connect, heartbeat, server, signals }
 }
+
+const capabilities = { emotions: ["happy", "angry"], postures: ["idle", "drowsy", "crossed_arms"], gestures: ["wave"] }
 
 it("say 广播给所有窗口并创建高优先级的 Owner Signal；回复从思考到说话再到空闲", async () => {
   const t = await boot()
@@ -124,33 +126,28 @@ it("hello 返回历史与当前状态，最近的形象能力生效，最后一�
   const c = await t.connect()
   const [serverSocket] = await connected
   const disconnected = once(serverSocket, "close")
-  c.send({ type: "hello", expressions: ["old"], motions: [] })
-  c.send({ type: "hello", expressions: ["smile", "angry", 3], motions: ["wave"] })
+  c.send({ type: "hello", capabilities: { gestures: ["obsolete-gesture"] } })
+  c.send({ type: "hello", capabilities })
   await c.flush()
   expect(c.received.slice(-2)).toEqual([
     { type: "history", items: [], hasMore: false, reset: true },
     { type: "run_state", status: "idle" },
   ])
   t.faux.setResponses([
-    fauxAssistantMessage([{ type: "text", text: "在呢" }, fauxToolCall("desktop_expression", { name: "smile" }), fauxToolCall("desktop_motion", { name: "wave" })], { stopReason: "toolUse" }),
+    fauxAssistantMessage([{ type: "text", text: "在呢" }, fauxToolCall("desktop_act", { emotion: "happy", gesture: "wave" })], { stopReason: "toolUse" }),
     fauxAssistantMessage("嘿"),
   ])
   c.send({ type: "say", text: "笑一个" })
   await c.settle()
-  expect(c.received.filter((m) => m.type === "expression" || m.type === "motion")).toEqual([{ type: "expression", name: "smile" }, { type: "motion", name: "wave" }])
-  expect(t.kernel.timeline.query({ types: ["toolResult"] }).map((e) => (e.data as { content: { text: string }[] }).content[0]?.text)).toEqual([
-    "已切换表情：smile",
-    "已执行动作：wave",
-  ])
+  expect(c.received.filter((m) => m.type === "cue")).toEqual([{ type: "cue", cue: { emotion: "happy", gesture: "wave" } }])
+  expect(t.entries(["toolResult"])[0]?.data).toMatchObject({ toolName: "desktop_act", isError: false })
   expect(c.received.filter((m) => m.type === "reply_end").map((m) => m.text)).toEqual(["在呢", "嘿"])
   expect(c.received.filter((m) => m.type === "run_state").slice(2).map((m) => m.status)).toEqual(["thinking", "speaking", "thinking", "speaking", "idle"])
   type Patch = { sections: Record<string, string>; toolsRemoved?: { name: string }[] }
   const patch = () => t.kernel.timeline.query({ types: ["system"] }).at(-1)!.data as Patch
   const active = patch().sections["channel:desktop"]
-  expect(active).toContain("用 desktop_expression 可以做表情：smile、angry")
-  expect(active).toContain("用 desktop_motion 可以做动作：wave")
-  expect(active).toContain("[[NO_REPLY]]")
-  expect(active).not.toContain("old")
+  for (const word of ["desktop_act", "happy", "drowsy", "wave", "[act:", "[[NO_REPLY]]"]) expect(active).toContain(word)
+  expect(active).not.toContain("obsolete-gesture")
   await c.close()
   await disconnected
 
@@ -161,9 +158,8 @@ it("hello 返回历史与当前状态，最近的形象能力生效，最后一�
   expect(offline).toContain("desktop_send")
   expect(offline).toContain("messages")
   expect(offline).toContain("空一行")
-  expect(offline).not.toContain("desktop_expression")
-  expect(offline).not.toContain("desktop_motion")
-  expect(patch().toolsRemoved?.map((x) => x.name).sort()).toEqual(["desktop_expression", "desktop_motion"])
+  expect(offline).not.toContain("desktop_act")
+  expect(patch().toolsRemoved?.map((x) => x.name)).toEqual(["desktop_act"])
   expect(t.events.filter((e) => e.type === "delivery").at(-1)).toMatchObject({ ok: true })
   const reopened = await t.connect()
   reopened.send({ type: "hello", historyLimit: 1 })
@@ -196,6 +192,40 @@ it("desktop_send 在窗口开关时都把正文保存在工具结果中；重新
   await c.flush()
   expect(c.received.at(-1)).toEqual({ type: "reply_end", proactive: true, text: "在线留言", at: expect.any(Number) })
   expect((await c.history()).items.map((item) => item.text)).toEqual(["离线留言", "第二条", "在线留言"])
+})
+
+it("desktop_act 拒绝空指令、未声明的能力和多余字段", async () => {
+  const t = await boot()
+  const c = await t.connect()
+  c.send({ type: "hello", capabilities })
+  const invalid: Parameters<typeof fauxToolCall>[1][] = [{}, { gesture: "unknown" }, { gesture: "wave", speed: 2 }]
+  t.reply(fauxAssistantMessage(invalid.map(cue => fauxToolCall("desktop_act", cue)), { stopReason: "toolUse" }), "[[NO_REPLY]]")
+  c.send({ type: "say", text: "挥挥手" })
+  await c.settle()
+  expect(t.entries(["toolResult"]).map(e => e.data)).toMatchObject(invalid.map(() => ({ toolName: "desktop_act", isError: true })))
+  expect(c.received.filter(m => m.type === "cue")).toEqual([])
+})
+
+it("动作工具和气泡指令都更新下一句的状态，新表情可以清除脸红", async () => {
+  const t = await boot()
+  const c = await t.connect()
+  c.send({ type: "hello", capabilities, presence: { mode: "stage", posture: "idle", blush: false } })
+  t.reply(
+    fauxAssistantMessage([fauxToolCall("desktop_act", { posture: "crossed_arms", emotion: "happy", blush: true })], { stopReason: "toolUse" }),
+    "[[NO_REPLY]]", "[act: angry] 嗯。", "[[NO_REPLY]]",
+  )
+  c.send({ type: "say", text: "做个动作" })
+  await c.settle()
+  c.send({ type: "say", text: "现在呢" })
+  await c.settle()
+  const note = () => t.signals().at(-1)?.notes?.join("\n")
+  expect(note()).toContain("crossed_arms")
+  expect(note()).toContain("happy（脸红）")
+  c.send({ type: "say", text: "然后呢" })
+  await c.settle()
+  expect(note()).toContain("angry")
+  expect(note()).toContain("crossed_arms")
+  expect(note()).not.toContain("脸红")
 })
 
 it.each([false, true])("历史只展示桌面聊天，跨不可见条目向前翻页（文件数据库 %s）", async (onDisk) => {
@@ -259,6 +289,187 @@ it("只有 Owner 参与的成功静默回合发出 silenced，后台心跳保持
   await c.settle()
   expect(c.received.at(-1)).toEqual({ type: "run_state", status: "idle" })
   expect(c.received.some((m) => m.type === "reply_delta" || m.type === "reply_end")).toBe(false)
+})
+
+it("轻触随下一句桌面发言进入 notes，姿态、触摸和后续 Run 都不修改 Section", async () => {
+  const t = await boot()
+  const c = await t.connect()
+  c.send({ type: "hello", capabilities, presence: { mode: "stage", posture: "idle" } })
+  t.reply("[[NO_REPLY]]", "[[NO_REPLY]]", "[[NO_REPLY]]")
+  c.send({ type: "say", text: "你好" })
+  await c.settle()
+  const initialPatches = t.of("section_patch").length
+  expect(initialPatches).toBeGreaterThan(0)
+
+  c.send({ type: "presence", mode: "overlay", posture: "crossed_arms" })
+  c.send({ type: "touch", zone: "head", kind: "tap", count: 2 })
+  await c.settle()
+  expect(t.signals()).toHaveLength(1)
+  c.send({ type: "say", text: "摸到了吗" })
+  await c.settle()
+  const latest = t.signals().at(-1)!
+  const notes = latest.notes?.join("\n") ?? ""
+  expect(notes).toContain("Overlay")
+  expect(notes).toContain("crossed_arms")
+  expect(notes).toContain("轻点头顶×2")
+  expect(latest.content).toEqual([{ type: "text", text: "摸到了吗" }])
+  const prompt = userText(t.requests.at(-1)!.slice(-1))
+  for (const note of latest.notes!) expect(prompt.split(note)).toHaveLength(2)
+  expect(prompt).not.toContain("[桌面状态")
+  expect((await c.history()).items.at(-1)?.text).toBe("摸到了吗")
+
+  c.send({ type: "say", text: "还有吗" })
+  await c.settle()
+  expect(t.signals().at(-1)!.notes?.join("\n")).not.toContain("头顶")
+  expect(t.of("section_patch")).toHaveLength(initialPatches)
+})
+
+it("连续抚摸唤起桌面内部 Signal，纯动作后静默；对 Owner 发言做同样动作则回报 silenced", async () => {
+  const t = await boot()
+  const c = await t.connect()
+  const act = fauxAssistantMessage([fauxToolCall("desktop_act", { gesture: "wave" })], { stopReason: "toolUse" })
+  t.reply(act, "[[NO_REPLY]]", act, "[[NO_REPLY]]")
+  c.send({ type: "hello", capabilities, presence: { mode: "stage", posture: "idle" } })
+  c.send({ type: "touch", zone: "head", kind: "stroke", count: 2 })
+  await c.settle()
+  expect(t.signals()).toMatchObject([{ source: { kind: "internal", from: "desktop", room: ROOM } }])
+  const prompt = userText(t.requests[0]!)
+  expect(prompt).toContain("抚摸头顶×2")
+  expect(prompt).not.toContain("[桌面状态")
+  expect(t.of("run_start")[0]?.run.focusRoom).toEqual(ROOM)
+  expect(c.received.filter(m => m.type === "cue")).toEqual([{ type: "cue", cue: { gesture: "wave" } }])
+  expect(c.received.at(-1)).toEqual({ type: "run_state", status: "idle" })
+  expect((await c.history()).items).toEqual([])
+
+  c.send({ type: "say", text: "再挥挥手" })
+  await c.settle()
+  expect(c.received.filter(m => m.type === "cue")).toHaveLength(2)
+  expect(c.received.at(-1)).toEqual({ type: "run_state", status: "idle", silenced: true })
+  expect(c.received.some(m => m.type === "reply_end")).toBe(false)
+})
+
+it.each([{ posture: "drowsy" }, { emotion: "angry" }])("处于 %o 时，一次轻触就能唤起空闲的 Sofia", async (state) => {
+  const t = await boot()
+  const c = await t.connect()
+  t.reply("[[NO_REPLY]]")
+  c.send({ type: "hello", capabilities, presence: { mode: "overlay", ...state } })
+  c.send({ type: "touch", zone: "face", kind: "tap" })
+  await c.settle()
+  expect(t.signals()).toMatchObject([{ source: { kind: "internal", from: "desktop", room: ROOM } }])
+})
+
+it("其他 Room 的 Run 可控制桌面形象，期间的重触留给下次桌面发言", async () => {
+  const t = await boot(false, [fakeChannel().ext])
+  const c = await t.connect()
+  c.send({ type: "hello", capabilities })
+  await c.flush()
+  const entered = deferred()
+  const resume = deferred()
+  t.reply(async () => {
+    entered.resolve()
+    await resume.promise
+    return fauxAssistantMessage([fauxToolCall("desktop_act", { gesture: "wave" })], { stopReason: "toolUse" })
+  }, "[[NO_REPLY]]", "[[NO_REPLY]]")
+  t.kernel.signal(say(room("别处"), "挥手"))
+  await entered.promise
+  c.send({ type: "touch", zone: "head", kind: "stroke", count: 2 })
+  await c.flush()
+  resume.resolve()
+  await c.settle()
+  expect(t.signals()).toHaveLength(1)
+  expect(c.received).toContainEqual({ type: "cue", cue: { gesture: "wave" } })
+  c.send({ type: "say", text: "摸到了吗" })
+  await c.settle()
+  expect(t.signals().at(-1)?.notes?.join("\n")).toContain("抚摸头顶×2")
+})
+
+it("重复轻触只统计近 15 秒，唤醒后默认冷却 45 秒，勿扰时保持安静", async () => {
+  const t = await boot()
+  const c = await t.connect()
+  const start = Date.now()
+  const clock = vi.spyOn(Date, "now").mockReturnValue(start)
+  t.reply("[[NO_REPLY]]", "[[NO_REPLY]]")
+  c.send({ type: "hello", capabilities, presence: { mode: "stage", posture: "idle" } })
+  const tap = (count: number) => c.send({ type: "touch", zone: "head", kind: "tap", count })
+  tap(2)
+  await c.settle()
+  clock.mockReturnValue(start + 16_000)
+  tap(1)
+  await c.settle()
+  expect(t.signals()).toHaveLength(0)
+  tap(1)
+  tap(1)
+  await c.settle()
+  expect(t.signals()).toMatchObject([{ source: { kind: "internal", room: ROOM } }])
+  clock.mockReturnValue(start + 16_000 + 44_999)
+  tap(3)
+  await c.settle()
+  expect(t.signals()).toHaveLength(1)
+  clock.mockReturnValue(start + 16_000 + 45_001)
+  c.send({ type: "presence", mode: "stage", dnd: true })
+  tap(3)
+  await c.settle()
+  expect(t.signals()).toHaveLength(1)
+  c.send({ type: "presence", mode: "stage", dnd: false })
+  tap(3)
+  await c.settle()
+  expect(t.signals()).toHaveLength(2)
+})
+
+it("超过五分钟的触碰过期，单帧次数默认 1 并限制在 1 到 20 之间", async () => {
+  const t = await boot()
+  const c = await t.connect()
+  const start = Date.now()
+  const clock = vi.spyOn(Date, "now").mockReturnValue(start)
+  c.send({ type: "hello", capabilities, presence: { mode: "stage", posture: "idle", dnd: true } })
+  c.send({ type: "touch", zone: "head", kind: "tap" })
+  await c.flush()
+  clock.mockReturnValue(start + 300_001)
+  c.send({ type: "touch", zone: "hands", kind: "tap" })
+  c.send({ type: "touch", zone: "torso", kind: "tap", count: 0 })
+  c.send({ type: "touch", zone: "face", kind: "stroke", count: 200 })
+  t.reply("[[NO_REPLY]]")
+  c.send({ type: "say", text: "刚才呢" })
+  await c.settle()
+  const notes = t.signals().at(-1)?.notes?.join("\n") ?? ""
+  expect(notes).toContain("轻点手×1")
+  expect(notes).toContain("轻点躯干×1")
+  expect(notes).toContain("抚摸脸颊×20")
+  expect(notes).not.toContain("头顶")
+})
+
+it.each(["其他 Room", "后台心跳", "桌面定向心跳", "user 文本", "user 内容块"])("%s 的请求只临时附上桌面状态，原消息不变", async (origin) => {
+  type Messages = HookMap["context"]["payload"]["messages"]
+  let original: Messages[number] | undefined
+  let snapshot: Messages[number] | undefined
+  const probe: ExtensionDef = { name: "probe", setup(sofia) {
+    sofia.on("context", ({ messages }) => {
+      if (origin.startsWith("user")) {
+        messages.push({ role: "user", timestamp: Date.now(), content: origin === "user 文本" ? "其他扩展的文本" : [{ type: "text", text: "其他扩展的文本" }] })
+      }
+      original = messages.at(-1)
+      snapshot = structuredClone(original)
+      return { messages }
+    })
+  } }
+  const t = await boot(false, [fakeChannel().ext, probe])
+  const c = await t.connect()
+  c.send({ type: "hello", capabilities, presence: { mode: "overlay", posture: "crossed_arms" } })
+  c.send({ type: "touch", zone: "head", kind: "tap" })
+  await c.flush()
+  t.reply("[[NO_REPLY]]")
+  if (origin === "其他 Room") t.kernel.signal(say(room("别处"), "别处的问候"))
+  else t.heartbeat(origin === "桌面定向心跳")
+  await c.settle()
+  const last = userText(t.requests.at(-1)!.slice(-1))
+  const text = origin === "其他 Room" ? "别处的问候" : origin.startsWith("user") ? "其他扩展的文本" : "内部提醒"
+  expect(last).toContain(text)
+  expect(last.indexOf("桌面状态")).toBeGreaterThan(last.indexOf(text))
+  expect(last).toContain("Overlay")
+  expect(last).toContain("轻点头顶×1")
+  expect(original).toEqual(snapshot)
+  expect(t.signals()).toHaveLength(1)
+  expect(t.signals()[0]!).not.toHaveProperty("notes")
 })
 
 it("stop 中止当前 Run；重连可见思考态；Run 或协议出错时推送 error", async () => {

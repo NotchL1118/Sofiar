@@ -82,10 +82,12 @@ try {
   run("ditto", ["--norsrc", "--noextattr", join(desktop, "node_modules/electron/dist/Electron.app"), bundle])
   mkdirSync(app)
   writeFileSync(join(app, "package.json"), JSON.stringify({ name, version, main, type }, null, 2) + "\n")
-  for (const file of [main, "preload.cjs", "daemon-manager.cjs", "daemon-log.cjs", "local-host.cjs", "asset-protocol.cjs", "assets"]) {
+  for (const file of [main, "preload.cjs", "daemon-manager.cjs", "daemon-log.cjs", "local-host.cjs", "asset-protocol.cjs", "overlay-position.cjs", "assets"]) {
     cpSync(join(desktop, file), join(app, file), { recursive: true })
   }
   build(name, "build", join(app, "dist"))
+  // Electron serves the originals from app/assets through sofia-asset.
+  rmSync(join(app, "dist", "assets", "avatar"), { recursive: true, force: true })
   stageDaemon()
   makeIcon()
 

@@ -1,16 +1,20 @@
 #!/usr/bin/env python3
-"""Bake eight original gestures to VRMC_vrm_animation. Uses only the Python standard library."""
+"""Bake Sofia’s fifteen VRMA motions from the atelier model and original choreography."""
 import argparse
 import json
+import os
 import struct
-from math import atan2, cos, isfinite, pi, sin, sqrt
+import tempfile
+from math import cos, isfinite, pi, sin
 from pathlib import Path
 
-from rig import (FORWARD, IDENTITY, PALM, add, cross, dot, euler, frame, inverse, lerp,
-                 model_reference, mul, norm, pose_fk, product, project, reference, rotate,
-                 rotation, blend_quaternions, sub, unit)
+from atelier import DURATIONS, Performance, read_idle_pose
+from atelier_fit import fit_arm, relax_arms
+from rig import (BODY_BIND_OFFSETS, PALM, add, dot, euler, frame, inverse, lerp,
+                 model_reference, mul, norm, pose_fk, product, rotate,
+                 blend_quaternions, solve_arm, sub, unit)
 
-OUTPUT = Path(__file__).resolve().parents[3] / 'design/vrm/sofia/motions'
+ASSETS = Path(__file__).resolve().parents[3] / 'design/vrm/sofia-atelier'
 LOOPS = {'idle': 6., 'think': 7.2, 'crossed_arms': 5.4, 'drowsy': 6.4}
 GESTURES = {'wave': 2.8, 'stretch': 4., 'sigh': 3., 'flinch': 1.2}
 FPS = 30
@@ -26,13 +30,11 @@ def envelope(t, start, up, down, end):
     return ease((t-start)/(up-start)) * (1-ease((t-down)/(end-down)))
 
 
-def flat_reference(parents, rest):
+def flat_reference(parents, offsets):
     names = [n for n in parents if not n.endswith('Eye')]
     nodes = []
     for name in names:
-        parent = parents[name]
-        xyz = sub(rest[name], rest[parent]) if parent else rest[name]
-        node = {'name': name, 'translation': list(xyz)}
+        node = {'name': name, 'translation': list(offsets[name])}
         children = [i for i, n in enumerate(names) if parents[n] == name]
         if children:
             node['children'] = children
@@ -40,35 +42,7 @@ def flat_reference(parents, rest):
     return names, nodes
 
 
-def solve_arm(rest, pose, side, shoulder, wrist, elbow_pole, hand_rotation):
-    """Two-bone IK in the moving shoulder frame; spread forearm twist toward the palm."""
-    upper, lower, hand = (side + b for b in ('UpperArm', 'LowerArm', 'Hand'))
-    a = sub(rest[lower], rest[upper])
-    b = sub(rest[hand], rest[lower])
-    upper_len, lower_len = norm(a), norm(b)
-    axis = unit(wrist)
-    dist = min(upper_len + lower_len - 0.001, max(abs(upper_len - lower_len) + 0.001, norm(wrist)))
-    wrist = mul(axis, dist)
-    along = (upper_len**2 - lower_len**2 + dist**2)/(2*dist)
-    offset = sqrt(max(0., upper_len**2 - along**2))
-    elbow = add(mul(axis, along), mul(unit(project(elbow_pole, axis)), offset))
-    forearm = sub(wrist, elbow)
-    upper_q = frame(a, FORWARD, elbow, forearm)
-    # The reference direction at the elbow remains in the same hinge plane.
-    lower_q = frame(b, FORWARD, forearm, mul(elbow, -1))
-    axis = unit(forearm)
-    old_normal = unit(project(rotate(lower_q, PALM), axis))
-    new_normal = project(rotate(hand_rotation, PALM), axis)
-    if norm(new_normal) > .15:
-        new_normal = unit(new_normal)
-        twist = atan2(dot(axis, cross(old_normal, new_normal)), dot(old_normal, new_normal))
-        lower_q = product(rotation(axis, .62 * twist), lower_q)
-    pose[upper] = product(inverse(shoulder), upper_q)
-    pose[lower] = product(inverse(upper_q), lower_q)
-    pose[hand] = product(inverse(lower_q), hand_rotation)
-
-
-def sample(name, t, parents, rest):
+def body_pose(name, t, parents, rest, arm_target):
     phase = t*2*pi
     loop = name in LOOPS
     breath = sin(phase) if loop else 0.
@@ -166,6 +140,7 @@ def sample(name, t, parents, rest):
             target = add(target, (sign*.02*arm*inhale, .010*arm*(inhale + nod),
                                   (.034*inhale - .045*exhale + .025*nod)*arm))
 
+        target, pole, hand_q = arm_target(name, side, sign, t, arm, target, pole, hand_q)
         solve_arm(rest, pose, side, shoulder_q, target, pole, hand_q)
         # A soft finger cascade in neutral, loose fist in thought, open palm for greeting.
         for finger, default, tight, spread in (('Index', 6, 23, 8), ('Middle', 10, 40, 3),
@@ -178,6 +153,11 @@ def sample(name, t, parents, rest):
                                           sign*(8*curl-5*open_hand), -sign*(5+12*curl))
     return pose
 
+
+def sample(name, t, parents, rest):
+    pose = body_pose(name, t, parents, rest, fit_arm)
+    relax_arms(name, t, parents, rest, pose, body_pose)
+    return pose
 
 
 def verify(name, frames, parents, rest):
@@ -217,11 +197,20 @@ def verify(name, frames, parents, rest):
         require(all(pos[s+'Hand'][1] > pos[s+'Eye'][1] for s, _ in SIDES), 'hands overhead')
 
 
-def encode(name, duration, parents, rest):
-    names, nodes = flat_reference(parents, rest)
+def encode(name, duration, parents, rest, *, authored=None):
     frame_count = round(duration*FPS)
-    frames = [sample(name, n / frame_count, parents, rest) for n in range(frame_count+1)]
-    verify(name, frames, parents, rest)
+    if authored is None:
+        offsets = BODY_BIND_OFFSETS
+        frames = [sample(name, n / frame_count, parents, rest) for n in range(frame_count + 1)]
+        verify(name, frames, parents, rest)
+        hips_positions = None
+        loop = name in LOOPS
+    else:
+        offsets = {name: sub(rest[name], rest[parent]) if parent else rest[name]
+                   for name, parent in parents.items()}
+        frames, hips_positions = authored.bake(name, frame_count)
+        loop = name in LOOPS or name == 'peek'
+    names, nodes = flat_reference(parents, offsets)
     blob = bytearray()
     views, accessors, samplers, channels = [], [], [], []
 
@@ -255,6 +244,10 @@ def encode(name, duration, parents, rest):
         samplers.append({'input': times, 'output': accessor(keys, 'VEC4'), 'interpolation': 'LINEAR'})
         channels.append({'sampler': len(samplers)-1, 'target': {'node': names.index(bone), 'path': 'rotation'}})
 
+    if hips_positions:
+        samplers.append({'input': timeline, 'output': accessor(hips_positions, 'VEC3'), 'interpolation': 'LINEAR'})
+        channels.append({'sampler': len(samplers)-1, 'target': {'node': names.index('hips'), 'path': 'translation'}})
+
     doc = {
         'asset': {'version': '2.0', 'generator': 'Sofia original motion authoring',
                   'copyright': 'Sofia contributors, CC0-1.0'},
@@ -263,7 +256,7 @@ def encode(name, duration, parents, rest):
             'humanBones': {n: {'node': i} for i, n in enumerate(names)}}}},
         'scene': 0, 'scenes': [{'nodes': [names.index('hips')]}], 'nodes': nodes,
         'animations': [{'name': name, 'samplers': samplers, 'channels': channels,
-                        'extras': {'loop': name in LOOPS}}],
+                        'extras': {'loop': loop}}],
         'buffers': [{'byteLength': len(blob)}], 'bufferViews': views, 'accessors': accessors
     }
     header = json.dumps(doc, separators=(',', ':')).encode()
@@ -273,21 +266,31 @@ def encode(name, duration, parents, rest):
             + struct.pack('<I4s', len(blob), b'BIN\0') + blob)
 
 
+def build_pack(model, out):
+    parents, rest = model_reference(model)
+    motions = {name: encode(name, duration, parents, rest) for name, duration in (LOOPS | GESTURES).items()}
+    performance = Performance(parents, rest, read_idle_pose(motions['idle']))
+    for name, duration in DURATIONS.items():
+        motions[name] = encode(name, duration, parents, rest, authored=performance)
+
+    out.mkdir(parents=True, exist_ok=True)
+    for name, data in motions.items():
+        path = out / (name + '.vrma')
+        if not path.exists() or path.read_bytes() != data:
+            with tempfile.NamedTemporaryFile(dir=out, delete=False) as f:
+                f.write(data)
+            os.chmod(f.name, 0o644)
+            os.replace(f.name, path)
+        print(f'{name:14} {len(data):7} bytes')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--model', type=Path, help='Source of T-pose joint positions (defaults to model.vrm when present)')
-    parser.add_argument('--out', type=Path, default=OUTPUT)
+    parser.add_argument('--model', type=Path, default=ASSETS / 'model.vrm', help='Atelier VRM in T-pose')
+    parser.add_argument('--out', type=Path, default=ASSETS / 'motions', help='Destination motion directory')
+    parser.add_argument('--atelier', action='store_true', help=argparse.SUPPRESS)
     args = parser.parse_args()
-    model = args.model or OUTPUT.parent / 'model.vrm'
-    if args.model is not None or model.is_file():
-        parents, rest = model_reference(model)
-    else:
-        parents, rest = reference()
-    args.out.mkdir(parents=True, exist_ok=True)
-    for name, duration in (LOOPS | GESTURES).items():
-        data = encode(name, duration, parents, rest)
-        (args.out / (name+'.vrma')).write_bytes(data)
-        print(f'{name:14} {duration:.1f} s   {len(data):6} bytes')
+    build_pack(args.model, args.out)
 
 
 if __name__ == '__main__':

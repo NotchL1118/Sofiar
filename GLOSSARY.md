@@ -37,8 +37,8 @@ The framed space inside the desktop window where the Avatar appears alongside th
 _Avoid_: Canvas, viewport, sidebar
 
 **Overlay**:
-The frameless desktop mode where the Avatar inhabits the Owner's screen directly outside the conversation window.
-_Avoid_: Floating window, widget, pet mode, 桌宠模式
+The frameless desktop mode where the Avatar inhabits the Owner's screen directly outside the conversation window. (User-facing Chinese UI label: 桌宠模式.)
+_Avoid_: Floating window, widget, pet mode
 
 **Cue**:
 A physical direction from the companion to its Avatar—expressing emotion, posture, gesture, gaze, or proximity—performed either alongside speech or in silence.

@@ -1,5 +1,8 @@
+import { stripLeadingCues } from "./cue.ts"
+
 const separator = /^[ \t]*$/
 const fence = /^ {0,3}(`{3,}|~{3,})(.*)$/
+const fenceAfterCue = /\]\s*(?:`{3,}|~{3,})/
 
 export function createStreamSplitter() {
   let partialLine = ""
@@ -18,7 +21,11 @@ export function createStreamSplitter() {
       finishMessage(completed)
       return
     }
-    const match = fence.exec(content)
+    let match = fence.exec(content)
+    if (!match && !openFence && fenceAfterCue.test(content)) {
+      // 段首 Cue 可以跨行，结束的右括号后可能直接开启围栏。
+      match = fence.exec(stripLeadingCues([...lines, content].join("\n")))
+    }
     if (match) {
       const marker = match[1]!
       const info = match[2]!
