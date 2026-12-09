@@ -4,9 +4,10 @@ import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { assert, expect, it, onTestFinished } from "vitest"
 import { setup } from "../../core/test/harness.ts"
+import { DEFAULT_PERSONA } from "../src/default-persona.ts"
 import persona, { type PersonaConfig } from "../src/index.ts"
 
-async function openPanel(config?: PersonaConfig) {
+async function openPanel(config?: PersonaConfig, prepare?: (root: string, home: string) => void) {
   const root = mkdtempSync(join(tmpdir(), "sofia-persona-panel-"))
   const home = join(root, "home")
   const { kernel } = setup({ home, extensions: [{ def: persona, config }] })
@@ -14,6 +15,7 @@ async function openPanel(config?: PersonaConfig) {
     await kernel.stop()
     rmSync(root, { recursive: true, force: true })
   })
+  prepare?.(root, home)
   await kernel.start()
   const panel = kernel.contributions("panel").find(({ ext }) => ext === "persona")?.value
   const get = panel?.routes?.["GET /file"]
@@ -36,7 +38,7 @@ it("人设 Panel 声明页面，默认读写 persona.md，拒绝缺失或类型�
   for (const body of [undefined, null, {}, { content: 3 }]) {
     await expect(panel.put(body)).rejects.toMatchObject({ status: 400, message: "expected string content" })
   }
-  expect(await panel.get()).toEqual({ file, exists: false, content: "" })
+  expect(await panel.get()).toEqual({ file, exists: true, content: DEFAULT_PERSONA })
   expect(await panel.put({ content: "默认人设\n" })).toEqual({ ok: true, file })
   expect(await panel.get()).toEqual({ file, exists: true, content: "默认人设\n" })
 })
@@ -46,7 +48,7 @@ it("Panel 始终编辑启动时生效的文件，可创建父目录、更新和�
   const config = { file }
   const panel = await openPanel(config)
   config.file = "pending.md"
-  expect(await panel.get()).toEqual({ file, exists: false, content: "" })
+  expect(await panel.get()).toEqual({ file, exists: true, content: DEFAULT_PERSONA })
   for (const content of ["第一版\n", "第二版\n", ""]) {
     expect(await panel.put({ content })).toEqual({ ok: true, file })
     expect(await panel.get()).toEqual({ file, exists: true, content })
@@ -56,10 +58,11 @@ it("Panel 始终编辑启动时生效的文件，可创建父目录、更新和�
 })
 
 it.each(["../outside.md", "linked/missing/new.md", "alias.md"])("Panel 拒绝越界路径 %s 的读写", async file => {
-  const panel = await openPanel({ file })
-  writeFileSync(join(panel.root, "outside.md"), "unchanged")
-  symlinkSync(panel.root, join(panel.home, "linked"))
-  symlinkSync(join(panel.root, "outside.md"), join(panel.home, "alias.md"))
+  const panel = await openPanel({ file }, (root, home) => {
+    writeFileSync(join(root, "outside.md"), "unchanged")
+    symlinkSync(root, join(home, "linked"))
+    symlinkSync(join(root, "outside.md"), join(home, "alias.md"))
+  })
   const error = { status: 400, message: "persona file must be inside SOFIA_HOME" }
   await expect(panel.get()).rejects.toMatchObject(error)
   await expect(panel.put({ content: "test" })).rejects.toMatchObject(error)
@@ -70,6 +73,7 @@ it.each(["../outside.md", "linked/missing/new.md", "alias.md"])("Panel 拒绝越
 it.each(["secrets.json", "secrets.json.tmp"])("Panel 拒绝 %s 本身及其符号链接和硬链接", async name => {
   const panel = await openPanel({ file: name })
   const error = { status: 400, message: "persona file cannot be a secrets file" }
+  expect(existsSync(join(panel.home, name))).toBe(false)
   await expect(panel.get()).rejects.toMatchObject(error)
   await expect(panel.put({ content: "test" })).rejects.toMatchObject(error)
 
@@ -84,6 +88,7 @@ it.each(["secrets.json", "secrets.json.tmp"])("Panel 拒绝 %s 本身及其符�
   const alias = await openPanel({ file: "alias.md" })
   const path = join(alias.home, name)
   const link = join(alias.home, "alias.md")
+  rmSync(link)
   writeFileSync(path, "unchanged")
   for (const linkFile of [symlinkSync, linkSync]) {
     linkFile(path, link)

@@ -101,7 +101,7 @@ export default function Persona({ ctx }: PanelComponentProps) {
     }
     const saved = await ctx.api<{ file: string }>("/file", { method: "PUT", body: { content } })
     setDocument(updateDraft({ file: saved.file, exists: true, content }, content))
-    ctx.notify("人设已保存，下个 Run 生效。")
+    ctx.notify("人设已保存，下一轮对话起生效。")
   }
 
   function save() {
@@ -116,7 +116,7 @@ export default function Persona({ ctx }: PanelComponentProps) {
   }
 
   return <section className="persona-page">
-    <div className="page-head"><div><h1>人设设定</h1><p className="page-caption muted">编辑 Sofia 在下个 Run 读取的人设 Section。</p></div></div>
+    <div className="page-head"><div><h1>人设设定</h1><p className="page-caption muted">编辑 Sofia 的性格与背景设定，保存后在下一轮对话立即生效。</p></div></div>
     {!file ? <div className="panel empty-state" role="status">
       {error ? <><p>无法读取人设：{error}</p><button className="btn" onClick={() => setAttempt(attempt + 1)}>重新读取</button></> : "正在读取人设…"}
     </div> : <section className="panel persona-workspace">
@@ -138,8 +138,8 @@ export default function Persona({ ctx }: PanelComponentProps) {
         <SegmentedControl label="人设视图" value={mode} onChange={setMode} options={modes.map(({ id, name, icon: Icon }) =>
           ({ value: id, label: <><Icon size={14} />{name}</> }))} />
         <div className="persona-actions">
-          <button className="btn" disabled={!dirty || saving || Boolean(document?.conflict)} onClick={() => setDocument(updateDraft(file, file.content))}><RotateCcw size={14} />重置</button>
-          <button className="btn btn-primary" disabled={saving || Boolean(document?.conflict) || (file.exists && !dirty)} onClick={save}><Save size={15} />{saving ? "保存中…" : "保存人设（下个 Run 即时生效）"}</button>
+          <button className="btn" disabled={!dirty || saving || Boolean(document?.conflict)} onClick={() => setDocument(updateDraft(file, file.content))}><RotateCcw size={14} />放弃修改</button>
+          <button className="btn btn-primary" disabled={saving || Boolean(document?.conflict) || (file.exists && !dirty)} onClick={save}><Save size={15} />{saving ? "保存中…" : "保存人设"}</button>
         </div>
       </div>
       <div className={`persona-panes persona-panes-${mode}`}>

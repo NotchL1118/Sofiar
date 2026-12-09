@@ -1,5 +1,6 @@
 import { closeSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { basename, dirname, join, relative, resolve, sep } from "node:path"
+import { DEFAULT_PERSONA } from "./default-persona.ts"
 
 const secretsFiles = ["secrets.json", "secrets.json.tmp"]
 
@@ -61,6 +62,13 @@ function writeAtomic(path: string, content: string) {
     rmSync(tmp, { force: true })
     throw error
   }
+}
+
+export function seedPersona(home: string, file: string): void {
+  const { target, exists } = personaPath(home, file)
+  if (exists) return
+  mkdirSync(dirname(target), { recursive: true })
+  writeAtomic(target, DEFAULT_PERSONA)
 }
 
 export function readPersona(home: string, file: string) {
