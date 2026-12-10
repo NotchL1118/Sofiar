@@ -43,6 +43,7 @@ type ClientMessage =
   | { type: "history"; beforeSeq?: unknown; limit?: unknown }
   | { type: "say"; text?: unknown; images?: unknown; clientId?: unknown }
   | { type: "stop" }
+  | { type: "new_session" }
 
 type ActiveRun = {
   id: string
@@ -163,6 +164,11 @@ export default defineExtension<DesktopConfig>({
     }
 
     const unsubscribe = sofia.events.subscribe((e) => {
+      if (e.type === "session" && !e.skipped) {
+        queue.flush()
+        broadcast({ type: "session", at: e.at })
+        return
+      }
       if (e.type === "run_start" && e.run.focusRoom?.id === ROOM.id) {
         run = { id: e.run.id, status: "thinking", spokeInRun: false, stopped: false }
         silencedOnIdle = false
@@ -401,7 +407,9 @@ export default defineExtension<DesktopConfig>({
         case "say": {
           const images: NonNullable<DesktopChatItem["images"]> = []
           const text = typeof message.text === "string" ? message.text.trim() : ""
-          for (const image of Array.isArray(message.images) ? message.images.slice(0, 8) : []) {
+          const attachments = Array.isArray(message.images) ? message.images.slice(0, 8) : []
+          if (text === "/new" && !attachments.length) return sofia.newSession("desktop /new")
+          for (const image of attachments) {
             const { data, mimeType } = (image ?? {}) as { data?: unknown; mimeType?: unknown }
             if (typeof data === "string" && typeof mimeType === "string" && /^image\//.test(mimeType) && data.length <= maxImage) {
               images.push({ data, mimeType })
@@ -423,6 +431,8 @@ export default defineExtension<DesktopConfig>({
           })
           return
         }
+        case "new_session":
+          return sofia.newSession("desktop button")
         case "stop":
           stream = undefined
           if (run) run.stopped = true
@@ -466,7 +476,7 @@ export default defineExtension<DesktopConfig>({
       })
       ws.on("close", () => {
         if (clients.size === 0) {
-          queue.offline()
+          queue.flush()
           setCapabilities(NO_CAPABILITIES)
         }
       })

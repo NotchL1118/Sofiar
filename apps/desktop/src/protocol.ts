@@ -15,7 +15,7 @@ export interface ChatImage {
 export interface ChatItem {
   seq: number
   id: string
-  role: "me" | "her"
+  role: "me" | "her" | "session"
   text: string
   images?: ChatImage[]
   proactive?: true
@@ -27,6 +27,7 @@ export type RunState = "idle" | "thinking" | "speaking"
 export type ServerFrame =
   | { type: "history"; items: ChatItem[]; hasMore: boolean; reset: boolean }
   | { type: "user_message"; item: ChatItem; clientId?: string }
+  | { type: "session"; at: number }
   | { type: "run_state"; status: RunState; silenced?: boolean }
   | { type: "reply_end"; text: string; at: number; proactive?: boolean }
   | { type: "cue"; cue: AvatarCue }
@@ -64,7 +65,7 @@ function isTimestamp(value: unknown): value is number {
 
 function isItem(value: unknown): value is ChatItem {
   return isRecord(value) && typeof value.id === "string" && typeof value.text === "string"
-    && (value.role === "me" || value.role === "her") && isTimestamp(value.at)
+    && (value.role === "me" || value.role === "her" || value.role === "session") && isTimestamp(value.at)
     && typeof value.seq === "number" && Number.isSafeInteger(value.seq) && value.seq >= 0
     && (value.proactive === undefined || value.proactive === true)
     && (value.images === undefined || (Array.isArray(value.images) && value.images.every(isImage)))
@@ -86,6 +87,8 @@ export function parseServerFrame(raw: unknown): ServerFrame | null {
     case "user_message":
       return isItem(frame.item) && frame.item.role === "me"
         ? { type, item: frame.item, clientId: typeof frame.clientId === "string" ? frame.clientId : undefined } : null
+    case "session":
+      return isTimestamp(frame.at) ? { type, at: frame.at } : null
     case "run_state":
       return status === "idle" || status === "thinking" || status === "speaking"
         ? { type, status, silenced: frame.silenced === true } : null
@@ -114,12 +117,12 @@ export interface ChatState {
   silenced: boolean
   error: string | null
   noticeRevision: number
-  replyCount: number
+  liveCount: number
 }
 
 export const initialChatState: ChatState = {
   items: [], hasMore: false, runState: "idle", silenced: false, error: null,
-  noticeRevision: 0, replyCount: 0,
+  noticeRevision: 0, liveCount: 0,
 }
 
 type ChatAction =
@@ -149,6 +152,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       // A fresh snapshot has the durable IDs for live replies, which have no seq on the wire.
       return { ...state, items: mergeHistory(action.items, action.reset ? [] : state.items), hasMore: action.hasMore }
     case "optimistic": {
+      if (action.text.trim() === "/new" && !action.images?.length) return state
       const item: ChatItem = {
         seq: 0, id: pendingId(action.clientId), role: "me", text: action.text, at: action.at, images: action.images,
       }
@@ -172,13 +176,14 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         noticeRevision: silenced ? state.noticeRevision + 1 : state.noticeRevision,
       }
     }
+    case "session":
     case "reply_end": {
-      const replyCount = state.replyCount + 1
-      const item: ChatItem = {
-        seq: 0, id: `reply:${replyCount}`, role: "her", text: action.text, at: action.at,
-        ...(action.proactive ? { proactive: true } : {}),
-      }
-      return { ...state, replyCount, items: [...state.items, item], silenced: false }
+      const liveCount = state.liveCount + 1
+      const base = { seq: 0, id: `live:${liveCount}`, at: action.at }
+      const item: ChatItem = action.type === "session"
+        ? { ...base, role: "session", text: "新会话" }
+        : { ...base, role: "her", text: action.text, ...(action.proactive ? { proactive: true } : {}) }
+      return { ...state, liveCount, items: [...state.items, item], silenced: false }
     }
     case "disconnect":
       return { ...state, runState: "idle", silenced: false }

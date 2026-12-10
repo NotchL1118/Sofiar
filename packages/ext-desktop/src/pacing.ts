@@ -33,11 +33,11 @@ export function createBubbleQueue(
   const batches: Batch[] = []
   let timer: ReturnType<typeof setTimeout> | undefined
 
-  function drain(pause: boolean): void {
+  function drain(pause: boolean, paced = enabled && online()): void {
     while (batches.length) {
       const batch = batches[0]!
       const { text, cue } = batch.items[batch.next]!
-      if (text && pause && enabled && online()) {
+      if (text && pause && paced) {
         const delay = Math.min(maxMs, Math.max(baseMs, baseMs + text.length * perCharMs))
         if (delay > 0) {
           timer = setTimeout(() => {
@@ -72,10 +72,10 @@ export function createBubbleQueue(
         if (batches.length === 1) drain(continuation)
       })
     },
-    offline() {
+    flush() {
       clearTimeout(timer)
       timer = undefined
-      drain(false)
+      drain(false, false)
     },
     clear() {
       clearTimeout(timer)

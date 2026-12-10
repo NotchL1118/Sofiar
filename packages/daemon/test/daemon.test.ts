@@ -361,7 +361,7 @@ describe("daemon", () => {
 })
 
 describe("终端 Channel", () => {
-  it("多 Room、Owner 与 Contact 身份、/stop 不产生 Signal", async () => {
+  it("多 Room、Owner 与 Contact 身份、/stop 与 /new 不产生 Signal", async () => {
     const home = tmp()
     writeFileSync(join(home, "config.json"), JSON.stringify(baseConfig))
     const { faux, runtime } = fauxModels()
@@ -384,6 +384,9 @@ describe("终端 Channel", () => {
       input.write("/room 摸鱼小队 group\n/as 小王\n/stop\n大家好\n")
       await tick()
       await daemon.kernel.whenIdle()
+      input.write("/new\n")
+      await tick()
+      await daemon.kernel.whenIdle()
 
       expect(seen[0]).toMatch(/\[私聊·main · [^\]]+\] \[Owner\]：在吗/)
       expect(seen[1]).toMatch(/\[群聊·摸鱼小队 · [^\]]+\] 小王：大家好/)
@@ -392,6 +395,7 @@ describe("终端 Channel", () => {
       expect(out).toContain("[群聊·摸鱼小队] Sofia：群里回复")
       const signals = daemon.kernel.timeline.query({ types: ["signal"] })
       expect(signals.map((s) => s.room)).toEqual(["terminal:direct:main", "terminal:group:摸鱼小队"])
+      expect(daemon.kernel.timeline.query({ types: ["session"] })).toMatchObject([{ data: { reason: "terminal /new" } }])
       const system = daemon.kernel.timeline.query({ types: ["system"] })
       expect(JSON.stringify(system.map((s) => s.data))).toContain("terminal_send")
     } finally {

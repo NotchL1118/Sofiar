@@ -514,9 +514,13 @@ describe("重启恢复", () => {
     ch.api.signal(say(main, "讲"))
     await tick(30)
     const runId = ch.api.currentRun()!.id
+    ch.api.newSession()
+    const idle = t.kernel.whenIdle()
     const notices: unknown[] = []
     t.kernel.events.subscribe((e) => e.type === "run_end" && notices.push(...t.entries(["notice"]).map((n) => (n.data as any).text)))
     await t.kernel.stop("restart")
+    await idle
+    expect(t.of("session")).toHaveLength(0)
     expect(reason).toBe("restart")
     expect(notices).toEqual(["（你刚才被中断了）"])
     expect(t.of("run_end")[0]).toMatchObject({ status: "aborted", run: { id: runId } })

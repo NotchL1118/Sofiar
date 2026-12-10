@@ -96,7 +96,9 @@ export function ChatStream({ desktop, preview }: { desktop: ReturnType<typeof us
       const label = timeDivider(item.at, chat.items[i - 1], today)
       return <Fragment key={item.optimisticId ?? item.id}>
         {label && <div className="time-divider">{label}</div>}
-        <Bubble item={item} preview={preview} />
+        {item.role === "session"
+          ? <div className="time-divider" data-message={item.id}>{item.text}</div>
+          : <Bubble item={item} preview={preview} />}
       </Fragment>
     })}
     {chat.runState === "thinking" && <div className="message-row her" role="status" aria-label="Sofia 正在思考">

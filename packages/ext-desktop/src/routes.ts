@@ -58,6 +58,10 @@ export function createHttpHandler(
     sofia.compact("desktop")
     return { ok: true }
   })
+  router.post("/api/session", () => {
+    sofia.newSession("overview")
+    return { ok: true }
+  })
 
   router.get("/api/timeline", ({ url }) => queryTimelineFromParams(sofia, url.searchParams))
   router.get("/api/timeline/meta", () => timelineMeta(sofia, lastStartedRun()))

@@ -56,7 +56,11 @@ _Avoid_: Inbox, mailbox, buffer
 
 **Timeline**:
 The single, never-ending, persisted record of everything the companion has experienced and said, shared by all Rooms.
-_Avoid_: Session, history, conversation
+_Avoid_: History, conversation
+
+**Session**:
+The stretch of the Timeline since the Owner last started afresh, which is all the companion's working context can see; earlier stretches remain in the Timeline but are out of mind.
+_Avoid_: Epoch, chapter, conversation, reset
 
 **Run**:
 One uninterrupted stretch of the companion thinking and acting, from being woken by input until it goes idle; at most one Run exists at a time.

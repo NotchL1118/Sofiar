@@ -27,6 +27,7 @@ vi.mock("ws", () => ({
 
 type Frame =
   | { type: "reply_end"; text: string; at: number; proactive?: boolean }
+  | { type: "session"; at: number }
   | { type: "cue"; cue: AvatarCue }
   | { type: "run_state"; status: "thinking" | "speaking" | "idle"; silenced?: boolean }
   | { type: "history"; items: DesktopChatItem[] }
@@ -94,6 +95,36 @@ async function boot(config: DesktopConfig = {}, stream = true) {
   const heartbeat = () => t.kernel.signal({ source: { kind: "internal", from: "heartbeat" }, priority: "low", content: [{ type: "text", text: "留言" }] })
   return { ...t, heartbeat }
 }
+
+it.each([
+  { request: { type: "say", text: "  /new\n" }, reason: "desktop /new" },
+  { request: { type: "new_session" }, reason: "desktop button" },
+])("带图的 /new 正常发言，$reason 让所有窗口在旧回复之后收到一次新会话分隔", async ({ request, reason }) => {
+  const t = await boot({ maxImageChars: 4 })
+  const sender = new DesktopWindow()
+  const other = new DesktopWindow()
+  const image = { data: "AAAA", mimeType: "image/png" }
+  t.reply("[[NO_REPLY]]", "一\n\n二\n\n三")
+  sender.receive({ type: "say", text: "/new", images: [{ ...image, data: "AAAAAAAA" }] })
+  await t.kernel.whenIdle()
+  expect(t.entries(["signal"])).toMatchObject([{ data: { content: [{ type: "text", text: "/new" }] } }])
+  sender.receive({ type: "say", text: "/new", images: [image] })
+  await t.kernel.whenIdle()
+  expect(sender.replies.map(m => m.text)).toEqual(["一"])
+
+  sender.receive(request)
+  await t.kernel.whenIdle()
+  sender.receive({ type: "say", text: "/new" })
+  await t.kernel.whenIdle()
+  expect(t.entries(["signal"])).toHaveLength(2)
+  expect(t.entries(["session"])).toMatchObject([{ data: { reason } }])
+  expect(sender.frames.filter(m => m.type === "user_message")).toHaveLength(2)
+  expect(sender.frames.filter(m => m.type === "reply_end" || m.type === "session")).toEqual([
+    ...["一", "二", "三"].map(text => ({ type: "reply_end", text, at: expect.any(Number) })),
+    { type: "session", at: t.of("session")[0]!.at },
+  ])
+  expect(other.frames).toEqual(sender.frames)
+})
 
 it("模型刚输出空行就发出上一条，在 deliver 时发出末条，后续 Turn 从空缓冲开始", async () => {
   const t = await boot({ pacing: { enabled: false } })

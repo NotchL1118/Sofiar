@@ -47,6 +47,7 @@ Sofia 是一个**长期运行的个人陪伴 Agent**：一个人格、一条永�
 | Focus Room | Run 所关注的 Room，回复默认投递到这里；可为空 | 内核 |
 | Delivery | 把回复投递到 Focus Room | 内核调用 Channel |
 | Timeline | 唯一、永久、只追加的经历记录 | 内核 |
+| Session | Timeline 上自 Owner 上次重新开始以来的一段，即工作上下文能看到的范围（ADR-0015） | 内核 |
 | Section | 系统提示词中具名、少变的一段 | Extension 提供，内核拼装 |
 | Recall | Run 开始时写入的"想起来的东西" | Extension 提供，内核写入 |
 | Notice | 内核写入的旁白（Run 失败/中断） | 内核 |
@@ -118,7 +119,7 @@ v1 沿用各包的公开入口，不拆独立 `sdk` 包。扩展作者从 `@sofi
 SOFIA_HOME=~/.sofia-dev pnpm sofia start --terminal
 ```
 
-`~/.sofia-dev/` 拥有自己的配置、密钥、人设与 Timeline，与 `~/.sofia/` 互不影响。想让她"从零开始"：停掉 daemon，删除对应目录下的 `timeline.db`（及 `memory.md`）。自动化测试使用临时目录。
+`~/.sofia-dev/` 拥有自己的配置、密钥、人设与 Timeline，与 `~/.sofia/` 互不影响。想让她"从零开始"：停掉 daemon，删除对应目录下的 `timeline.db`（及 `memory.md`）。只想丢掉当前工作上下文（例如改完人设）时，发送 `/new` 开启新 Session 即可（§7.5），Timeline 与 memory.md 不变。自动化测试使用临时目录。
 
 ### 2.4 与 pi-agent-core 的关系
 
@@ -200,7 +201,7 @@ internal Signal 渲染为：
 
 收到 Signal（经 `signal` hook 后）：
 
-1. **若当前 Run 的 Focus Room 就是该 Room** → 立即 `agent.steer(signal)`（`steeringMode: "all"`），pi-agent-core 会在当前 Turn 的工具批次全部完成、`turn_end` 后、下一次 LLM 请求前注入。**不走防抖**。
+1. **若当前 Run 的 Focus Room 就是该 Room，且没有待开启的新 Session（§7.5）** → 立即 `agent.steer(signal)`（`steeringMode: "all"`），pi-agent-core 会在当前 Turn 的工具批次全部完成、`turn_end` 后、下一次 LLM 请求前注入。**不走防抖**。
 2. 否则放入桶，重置该桶的防抖计时器（时长 = Channel 的 `debounceMs`，默认 1500；internal 桶为 0）。计时器到期 → 桶变为**就绪**。另有最长等待（Channel 的 `maxWaitMs`，默认 5000）：从桶里第一条 Signal 到达起算，到时无论是否仍有新消息都变为就绪，防止群里连续刷屏导致永不就绪。
 
 ### 4.2 选择下一个 Run
@@ -363,6 +364,7 @@ CREATE TABLE runs (
 | `toolResult` | 是 | pi 原生 |
 | `notice` | 是 → user | 渲染为 `<notice>…</notice>` |
 | `compaction` | 摘要发出 | `{ summary, firstKeptSeq, tokensBefore }` |
+| `session` | 否 | `{ reason? }`；新 Session 的起点（§7.5） |
 
 `signal` / `recall` / `notice` 通过 pi-agent-core 的 `CustomAgentMessages` 声明合并成为自定义消息；`convertToLlm` 把它们转为 user 消息，并**合并相邻的 user 消息**（故 recall 与本次 Signal 自然合为一条，失败 Notice 与下一 Run 的 Signal 也不会出现连续 user 消息）。
 
@@ -381,21 +383,32 @@ Recall 渲染：
 - **Turn 间压缩**：`compaction` 条目与全量 system 检查点都由内核直接写入，`prepareNextTurnWithContext` 返回从 Timeline 重建后的 `context`。检查点不能放进返回的 `messages`：pi-ai 只把开头那条 system 当全量，之后的一律按补丁重放，追加在末尾的"全量"会被当成补丁。Run 进行中工具集不变，检查点沿用本 Run 的工具集，与 loop 会声明的一致。该 context 只在当次 loop 有效，下个 Run 开始从 Timeline 重建（§5.1）。
 - **溢出恢复**：溢出在 pi-agent-core 中是硬退出，出错的 assistant 消息已落盘。内核用 `isContextOverflow(msg, contextWindow)` 判定（自定义代理识别不到时按普通错误处理）→ 强制压缩 → 重建 `state.messages` → `agent.continue()` 重试一次，仍属同一个 Run。重建结果不含那条出错的 assistant（见下文重建规则），因此末尾必为 user 或 toolResult——`continue()` 在末尾是 assistant 时会抛异常。第一次 `agent_end` 不算 Run 结束：内核在其中判定溢出并发起重试，只有重试的 `agent_end`（或判定不重试时）才进入 §5.3 的 Run 结束流程，`run_end` 只触发一次。
 - **触发**：上下文估算用量超过 `contextWindow − reserveTokens` 时尝试压缩。窗口和两个 token 预算均按主对话模型确定（§9.1）。首轮检查包含待发送的本轮消息，压缩事件的 `tokensBefore`、`tokensAfter` 则描述 Timeline 工作上下文在压缩前后的大小。
-- **用量估算**：从最近一次压缩之后的主模型回复中取最后一次有效 usage（成功且用量大于零），加上该回复之后新增消息的估算。首次压缩前可以使用整段历史中的有效 usage。压缩后还没有有效 usage 时，逐条估算当前上下文，包括全量 system 检查点、摘要和保留的近期原文。文本按中日韩字符每字 1 token、其余每 4 字符 1 token 估算。Run 内继续、下一个 Run 和重启重建都按 Timeline 中最新压缩记录区分新旧回复。阈值判断和压缩事件的 `tokensBefore`、`tokensAfter` 对各自的消息列表使用同一估算规则。
+- **用量估算**：从最近一次压缩之后的主模型回复中取最后一次有效 usage（成功且用量大于零），加上该回复之后新增消息的估算。首次压缩前可以使用整段历史中的有效 usage。压缩后还没有有效 usage 时，逐条估算当前上下文，包括全量 system 检查点、摘要和保留的近期原文。文本按中日韩字符每字 1 token、其余每 4 字符 1 token 估算。Run 内继续、下一个 Run 和重启重建都按 Timeline 中最新的压缩或 Session 起点区分新旧回复。阈值判断和压缩事件的 `tokensBefore`、`tokensAfter` 对各自的消息列表使用同一估算规则。
 - **切点**：从末尾向前累加至 `keepRecentTokens`（默认 20000），优先按 Run 边界切分。最后一个 Run 自身超过预算时可按 Turn 切分。仍在运行的 Run 至少保留最近一次成功的 assistant 回复、配套的全部工具结果和之后的新输入。尚无成功回复时保留本 Run 的整批输入。即使保留量为零也遵循此规则。没有可切除的历史时，溢出恢复保留原始输入，以本次模型错误结束 Run。
 - **摘要**：触发 `before_compact({ entries, previousSummary, tokensBefore, signal })`，按扩展顺序，第一个返回 `{ summary }` 的生效；返回 `{ cancel: true }` 则本次不压缩。
 - **无压缩扩展时的兜底**：没有扩展提供新摘要时，沿用 `previousSummary`，仅可丢弃已结束 Run 的历史，当前 Run 的请求和工具结果保留原文。
 - **摘要失败**：摘要扩展报错或超时后，后续扩展仍可提供摘要。若最终失败，内核发出 `compaction{ok:false,error}`，保留当前工作上下文，下次达到阈值时再尝试。溢出恢复只尝试一次压缩加重试，再失败则 Run 以 `error` 结束（走 §5.4）。
 - **写入**：追加 `compaction` 条目 → 触发 `compacted({ entries（被压缩掉的条目）, summary })`，内核 await 全部 handler（与扩展顺序无关）→ 调用所有 Section provider（`reason: "rebuild"`）追加一条**全量** `system` 检查点。因此 `compacted` 中更新的内容（如 memory.md）在 rebuild 时立即生效。
-- **主动触发**：`sofia.compact(reason?)` 设置一个"待压缩"标记。空闲时立即执行；有 Run 时在该 Run 结束后、下一个 Run 开始前执行。压缩执行期间视同占用"唯一思考流"，调度器等待其完成。主动触发不看阈值，但切点规则相同；`before_compact` 的 `reason` 为 `"manual"`（自动为 `"threshold"` / `"overflow"`）。桌面设置的「立即压缩」按钮调用此方法，扩展也可在夜间空闲时提前请求压缩。
-- **重建上下文** = 检查点 system → `<summary>` user → `firstKeptSeq` 之后、compaction 条目之前的非 system 条目 → compaction 之后的全部条目；其中 `stopReason` 为 `error` / `aborted` 的 assistant 条目一律剔除。
+- **主动触发**：`sofia.compact(reason?)` 设置一个"待压缩"标记。空闲时立即执行；有 Run 时在该 Run 结束后、下一个 Run 开始前执行。压缩执行期间视同占用"唯一思考流"，调度器等待其完成。待开启新 Session 时丢弃待压缩标记（§7.5）。主动触发不看阈值，但切点规则相同；`before_compact` 的 `reason` 为 `"manual"`（自动为 `"threshold"` / `"overflow"`）。桌面设置的「立即压缩」按钮调用此方法，扩展也可在夜间空闲时提前请求压缩。
+- **重建上下文**：最近的 `session` 比最近的 `compaction` 更新时按 §7.5 重建；否则 = 检查点 system → `<summary>` user → `firstKeptSeq` 之后、compaction 条目之前的非 system 条目 → compaction 之后的全部条目；其中 `stopReason` 为 `error` / `aborted` 的 assistant 条目一律剔除。
 - **error / aborted 条目**：`stopReason` 为 `error` / `aborted` 的 assistant 条目保留在 Timeline 中，但**不进入重建结果**（工作副本里不存在，token 估算自然不计入）。Run 进行中刚产生、尚在工作副本里的那一条，发送时由 pi-ai 的 `transformMessages` 自动跳过。
 
 ### 7.4 启动恢复
 
-1. 找到最近的 `compaction`（没有则从头），按 7.3 规则重建上下文；调用 Section provider（`"rebuild"`）与工具注册表 diff，有变化追加补丁。
+1. 找到最近的 `compaction` 或 `session`（取较新者，都没有则从头），按 7.3 / 7.5 规则重建上下文；调用 Section provider（`"rebuild"`）与工具注册表 diff，有变化追加补丁。
 2. `runs` 中 `ended_at IS NULL` 的记录标为 `interrupted`，并追加 `notice`：「（你刚才被中断了）」。已写入内容保留，不重放。
 3. Queue 只在内存中，**崩溃或重启时排队中的 Signal 会丢失**，这是有意接受的风险（崩溃少见、积压通常很少）。Channel 不做补回。
+
+### 7.5 Session（ADR-0015）
+
+Session 是 Timeline 上的一个线性起点，不是分支：Timeline 仍是唯一、永久、只追加的，开启新 Session 只改变工作上下文从哪里开始。
+
+- **触发**：只由 Owner 手动发起。各 Channel 把 Owner 的 `/new` 转为 `sofia.newSession(reason)`，该消息不产生 Signal；Contact 发的 `/new` 按普通消息处理。桌面客户端另有按钮（§10.5、§10.8）。`reason` 写成「入口 + 方式」，如 `desktop /new`、`desktop button`、`overview`、`telegram /new`、`terminal /new`，记入 `session` 条目和事件。内核从不自动开启 Session。
+- **调度**：与 `compact()` 相同，设置"待开启 Session"标记：空闲时立即执行；有 Run 时在该 Run 结束后、下一个 Run 开始前执行，执行期间占用唯一思考流。调度器先处理它，并丢弃同时存在的待压缩标记。标记存在期间，同 Room 的新 Signal 不再 steer 进当前 Run，而是正常入队（§4.1），从而落在新 Session 里。
+- **写入**：追加 `session` 条目 → 调用所有 Section provider（`reason: "rebuild"`）追加一条**全量** `system` 检查点 → 发出 `session` 事件。新的人设、memory.md 等因此在新 Session 的第一条 system 中生效。如果工作上下文里只有 system（例如连发两次 `/new`；只剩压缩摘要时不算），则不写入，事件带 `skipped: true`。
+- **重建上下文** = `session` 之后的检查点 system → 之后的全部条目（同样剔除 error / aborted 的 assistant）。不带 `<summary>`，也不保留旧的近期原文。之后的 Compaction 只作用于当前 Session 内的条目。
+- **不带入任何旧内容**：内核没有为此提供 hook，也不写 Notice，她不会被告知开启了新 Session。需要跨 Session 延续（记忆整理、交接简报、检索旧对话）的，由扩展通过 `sofia.timeline.query`、Section 或 Recall 实现。
+- 新 Session 是全局的：所有 Room 的工作上下文一起重新开始。
 
 ---
 
@@ -444,6 +457,7 @@ interface SofiaAPI<Config = unknown> {
   currentRun(): { id: string; focusRoom?: RoomRef } | undefined
   abortRun(reason?: string): void           // 中止当前 Run；无 Run 时无操作
   compact(reason?: string): void            // 请求压缩：空闲时立即执行，否则在当前 Run 结束后执行
+  newSession(reason?: string): void         // 请求开启新 Session（§7.5）：调度同 compact
 
   readonly host: {                           // 供 ext-desktop 等扩展使用的进程内管理接口
     extensions(): ExtensionInfo[]            // 名称、状态、schema、配置
@@ -494,7 +508,7 @@ pi-agent-core 的原始事件（`agent_start` `turn_start` `turn_end` `message_s
 
 **hook 与事件的分工**：需要返回值、或内核必须等它完成才能继续的，做成 hook（如 `before_compact`、`compacted`）；只需知道"发生了什么"的，只放事件流（如压缩失败、投递结果、调度决策）。事件流订阅者也可以做异步副作用（如通知 Owner），只是不能影响主流程。内核事件：
 
-`signal_received` `signal_dropped` `bucket_ready` `run_scheduled{candidates, chosen, reason}` `steered` `run_start` `run_end` `llm_request{ext?, model, tokens, cost, ms?, stopReason?}` `llm_retry{attempt, delayMs, error}` `delivery{ok, error?}` `section_patch` `tools_patch` `compaction{reason, ok, tokensBefore, tokensAfter?, by?, error?}` `hook{ext, event, ms, error?}` `ext_error`
+`signal_received` `signal_dropped` `bucket_ready` `run_scheduled{candidates, chosen, reason}` `steered` `run_start` `run_end` `llm_request{ext?, model, tokens, cost, ms?, stopReason?}` `llm_retry{attempt, delayMs, error}` `delivery{ok, error?}` `section_patch` `tools_patch` `compaction{reason, ok, tokensBefore, tokensAfter?, by?, error?}` `session{reason?, skipped?}` `hook{ext, event, ms, error?}` `ext_error`
 
 扩展通过 `sofia.complete` 发起请求时，`llm_request.ext` 记录调用扩展的名称。主对话请求省略该字段。
 
@@ -565,7 +579,7 @@ pi-agent-core 的原始事件（`agent_start` `turn_start` `turn_end` `message_s
 
 - 配置 `file`（默认 `persona.md`，相对数据目录）指定人设文件；准备多份人设（如 `personas/a.md`、`personas/b.md`）时改这一项即可切换，重启生效。直接改文件内容则在下一个 Run 生效。
 - ext-persona 通过 Panel 提供「人设设定」页面和 `GET /api/ext/persona/file`、`PUT /api/ext/persona/file`。页面与 Section 使用同一份启动配置。接口只允许读写数据目录内的人设文件，拒绝指向密钥文件及其临时文件的路径，保存时原子替换文件。
-- 切换的只是 `persona` Section：Timeline 与 memory.md 不变（ADR-0001，一个人格一条 Timeline），她仍记得用旧人设说过的话。想要一个全新的人，应换一个数据目录（§2.3）。
+- 切换的只是 `persona` Section：Timeline 与 memory.md 不变（ADR-0001，一个人格一条 Timeline），她仍记得用旧人设说过的话。想让新人设在干净的上下文里生效，保存后由 Owner 自己发送 `/new`（§7.5）；面板不代为开启。想要一个全新的人，应换一个数据目录（§2.3）。
 - 扩展启动时，若指定的人设文件不存在，会用标准 `persona.md` 模板创建。已有文件即使被清空，重启时也会保留原样。读取 Section 时若文件为空或已被删除，会移除该 Section 并记录一次警告。
 
 ### 10.2 ext-memory-md（ADR-0006）
@@ -595,7 +609,7 @@ pi-agent-core 的原始事件（`agent_start` `turn_start` `turn_end` `message_s
 - 规范化：图片 → image block；贴纸 → `[贴纸 😂]`；回复 → notes「回复了 X："…"」；@ 她 → notes「@了你」。
 - 工具 `send(room, text, replyToMessageId?)`（模型看到 `telegram_send`）；Section `channel:telegram` 列出 Owner 的私聊 Room 与已知群。
 - `onRunError`：在该 Room 发一句简短提示。
-- Owner 发送 `/stop` → `sofia.abortRun()`，该消息不产生 Signal。
+- Owner 发送 `/stop` → `sofia.abortRun()`，发送 `/new` → `sofia.newSession("telegram /new")`，这两条消息都不产生 Signal。
 - 直接用 Bot API（`fetch`），无第三方依赖。token 经 `sofia.secret("TELEGRAM_BOT_TOKEN")` 读取（密钥名可用 `tokenSecret` 改），缺失则扩展不加载。配置：`ownerUserId`（必填）、`debounceMs`、`images`（默认下载图片）、`apiBase`、`pollTimeoutSec`。
 - 每条 Signal 的 notes 末尾带「消息 ID N」，供 `send` 的 `replyToMessageId` 引用。语音、视频、文件等其他类型转成「[语音]」之类的文字说明；入群等服务消息不产生 Signal。
 - 已见过的 Room 记在 `dataDir/rooms.json`，Section 据此列出。发送遇网络错误、429、5xx 时退避重试（至多 4 次），超过 4096 字的文本分条发送。
@@ -607,8 +621,8 @@ pi-agent-core 的原始事件（`agent_start` `turn_start` `turn_end` `message_s
 
 | 方向 | 消息 |
 |---|---|
-| 窗口 → daemon | `hello { capabilities?, presence?, historyLimit? }`、`presence { mode?, posture?, emotion?, blush?, dnd? }`、`touch { zone, kind, count? }`、`history { beforeSeq?, limit? }`、`say { text?, images?, clientId? }`、`stop` |
-| daemon → 窗口 | `history { items, hasMore, reset }`、`user_message { item, clientId? }`、`run_state { status, silenced? }`、`reply_end { text, at, proactive? }`、`cue { cue }`、`error { message }` |
+| 窗口 → daemon | `hello { capabilities?, presence?, historyLimit? }`、`presence { mode?, posture?, emotion?, blush?, dnd? }`、`touch { zone, kind, count? }`、`history { beforeSeq?, limit? }`、`say { text?, images?, clientId? }`、`stop`、`new_session` |
+| daemon → 窗口 | `history { items, hasMore, reset }`、`user_message { item, clientId? }`、`session { at }`、`run_state { status, silenced? }`、`reply_end { text, at, proactive? }`、`cue { cue }`、`error { message }` |
 
 - 桌面 Channel 以完整气泡投递普通回复。模型在两条消息之间空一行（仅含空白字符的行）即可分隔气泡。在反引号或波浪号代码围栏内，空行保留为正文。每条 assistant 消息单独解析，读到空行末尾的换行符时排入前一个气泡，`deliver` 时处理末段。每个气泡对应一帧 `reply_end`。详见 [ADR-0008](adr/0008-desktop-multi-bubble-delivery.md)。
 - 任一普通回复气泡或 `desktop_send` 留言段首可内嵌 `[act: …]` 具身演出指令（Cue），包含表情（`emotion`）、脸红叠加（`blush` / `no_blush`）、循环姿态（`posture`）、单次手势（`gesture`）、视线（`gaze=owner|away|chat|down`）与镜头距离（`distance=close|normal|far`）。扩展在出队发送该气泡时同步广播 `{ type: "cue", cue }` 并从可见文本中剥离标签；纯指令段只触发 `cue` 不产生空气泡。原始文本保留在 Timeline 中供模型记忆。详见 [ADR-0014](adr/0014-embodied-cues-and-perception.md)。
@@ -617,6 +631,7 @@ pi-agent-core 的原始事件（`agent_start` `turn_start` `turn_end` `message_s
 - 最近一次 `hello.capabilities` 决定具身演出工具 `desktop_act` 的可选枚举与 `channel:desktop` 的静态说明（用于无言肢体回应配合 `[[NO_REPLY]]`，或跨 Room 驱动桌面 Avatar）。动态本体感觉（`Stage` / `Overlay` / `Hidden` 形态、姿态、表情、勿扰）与近 5 分钟内的轻触缓冲不修改 `Section`（保护前缀 KV 缓存）：Owner 在桌面发言时写入 `Signal.notes`，非桌面直发的 Run 通过 `context` hook 临时附在最后一条输入消息末尾；近 15 秒内累计重度/连续触碰或在 `drowsy` / `angry` 状态下触碰（且未开启勿扰、满足 `touchCooldownMs` 默认 45 秒冷却）时，发出定向到 `desktop:direct:main` 的 `internal` Signal 主动唤醒空闲的 Sofia。最后一个连接断开时撤销 `desktop_act` 和对应的能力提示。
 - `hello` 先返回历史首屏，再返回当前状态。`history` 仅响应请求方。扩展只读打开 `timeline.db`，倒序扫描，按 seq 正序返回桌面 room Signal（文字和图片）、按相同分隔与 `[act: …]` 剥离规则投影的有效 assistant 正文，以及成功的 `desktop_send` 工具结果中 `details.messages` 的各条留言。同一条 Timeline 记录的气泡共用 seq、各有稳定的 id，分页边界处整组返回，窗口按 id 去重。内部 Signal、思考、Silence Token、失败或中止的回复均不展示。
 - 所有窗口同步 Owner 消息、完整气泡、具身 Cue 与桌面 Run 状态。`thinking` 表示思考或工具执行，`speaking` 显示输入提示。Run 结束时等已排队的气泡发完再广播 `idle`。`stop` 清空待发气泡并中止 Run，新的 `say` 保留待发气泡。只有成功消费 Owner 的消息且整轮没有发言才附带静默提示，内部心跳或触碰唤醒可以纯靠肢体动作安静结束。
+- 聊天输入恰为 `/new` 时，`say` 不产生 Signal，扩展调用 `sofia.newSession("desktop /new")`；输入框操作栏的「开启新会话」按钮发送 `new_session`，调用 `sofia.newSession("desktop button")`，不弹确认。草稿以 `/` 开头时，主窗口与桌宠模式的输入框都弹出命令提示（目前只有 `/new`）。历史投影把 `session` 条目作为分割线项返回，新 Session 开始（`session` 事件且未 `skipped`）时向所有窗口广播 `session { at }`，窗口在聊天流中画出「新会话」分割线；线以上的消息仍可翻阅，但已不在她的工作上下文里。
 - 服务监听 `127.0.0.1:<port>`（默认 47822）。聊天 WebSocket 使用 `/`，事件 WebSocket 使用 `/api/events`。两者和 HTTP 共用 Host、Origin 校验规则（§10.8）。
 - Electron 使用沙箱渲染器，通过 Vite 加载 React、TypeScript、Tailwind CSS v4 与 Three.js + `@pixiv/three-vrm` 客户端。单一连续的 3D VRM Avatar 在主窗口全身 `Stage` 与无边框透明半身 `Overlay`（桌宠模式）之间互斥切换，仅当前可见端运行自适应帧率 WebGL 渲染（活跃 60fps、静置降频、隐藏 0fps），通过带贴图 Alpha 过滤的射线拾取响应触碰与透明区域鼠标穿透。详见 [ADR-0013](adr/0013-vrm-stage-and-overlay-avatar.md) 与[桌面客户端说明](../apps/desktop/README.md)。
 
@@ -663,7 +678,7 @@ ext-trace 的 Panel 提供 `GET /api/ext/trace/events`，从 `trace.db` 按 Run�
 - ext-desktop 在 `start` 时读取 `sofia.host.contributions("panel")` 并校验声明。路由在本次 Daemon 运行期间固定，请求在 `/api/ext/<扩展名>` 前缀下按方法与路径精确匹配。页面构建产物缺失时仅记一次警告，路由仍然可用。
 - `GET /api/panels` 按加载顺序列出当前入口文件存在的页面。每次请求都会检查产物，入口和可选的同目录 `index.css` 使用入口修改时间作为版本号。`/panels/<扩展名>/` 只托管入口目录内的静态文件，入口目录须避开 `sofia.home` 本身及其祖先。
 - 桌面设置在事件 WebSocket 连接后读取页面列表，将 Panel 加入「陪伴与数据」。打开扩展页面时，客户端从桌面服务加载样式与 ES 模块并调用 `mount(el, ctx)`，离开时调用卸载函数并移除样式。`ctx` 提供本扩展的 HTTP 接口、桌面客户端订阅的事件流、连接状态与提示消息。
-- 概览使用 `/api/status` 和 `/api/events` 展示当前 Run、Focus Room、扩展状态和实时事件。「停止当前 Run」与「立即压缩」分别调用 `/api/stop`、`/api/compact`。服务启停、重启与自动启动偏好位于「常规」。
+- 概览使用 `/api/status` 和 `/api/events` 展示当前 Run、Focus Room、扩展状态和实时事件。「停止当前 Run」「立即压缩」「开启新会话」分别调用 `/api/stop`、`/api/compact`、`/api/session`（`sofia.newSession("overview")`），都先确认再执行。Timeline 页把 `session` 条目显示为「新会话」：摘要为「开启新会话 · {reason}」，可按类型筛选，在 Run 卡片视图中作为卡片之间的横幅。服务启停、重启与自动启动偏好位于「常规」。
 - Timeline 使用 `/api/timeline` 和 `/api/timeline/meta`。Run 卡片关联 Signal、Recall、Turn 与工具结果，列表视图可检查单条记录。按 Room 筛选，通过 `beforeSeq` 查询更早记录。Run 的起止时间与状态来自元数据。卡片与列表详情中的缩略图通过 `GET /api/timeline/<seq>/images/<index>` 按需加载，点击可预览原图。图片序号按所属条目内图片块的顺序从 0 计数。
 - 「扩展」页按配置顺序展示 Hook、Section 的执行顺序，右侧显示所选扩展的运行状态、错误和配置定义驱动的表单。五个配置页共用 config.json 草稿、校验和保存栏。
 - 「供应商」页可管理各供应商及其 API Key，删除供应商时一并移除其存储密钥。「模型」编辑 `config.model`，并结合 `/api/extensions` 与 `/api/catalog` 的 `xSofia: "model-ref"` 字段展示扩展模型分配。省略扩展的模型字段即跟随主对话模型。「密钥」管理扩展命名密钥。「高级」可编辑内核与压缩预算和原始 JSON。
@@ -682,7 +697,7 @@ ext-usage 的 Panel 通过 `GET /api/ext/usage/report` 调用 `queryUsage()`。�
 
 ## 11. CLI（低优先级）
 
-- `sofia start [--terminal] [--no-supervise]`：前台运行 daemon（含监督重启）。`--terminal` 追加一个开发用的终端 Channel（`packages/daemon/src/terminal.ts`，不在官方扩展之列）：直接输入即对她说话，`/room <名字> [group]` 切换 Room，`/as <名字>` / `/me` 切换发言身份，`/stop`、`/compact`、`/quit`。
+- `sofia start [--terminal] [--no-supervise]`：前台运行 daemon（含监督重启）。`--terminal` 追加一个开发用的终端 Channel（`packages/daemon/src/terminal.ts`，不在官方扩展之列）：直接输入即对她说话，`/room <名字> [group]` 切换 Room，`/as <名字>` / `/me` 切换发言身份，`/stop`、`/compact`、`/new`、`/quit`。
 - `sofia export [--since <date>]`：Timeline 导出 JSONL。
 - `sofia check`：校验配置和已启用扩展的 schema，并在 provider 的模型目录中查验主对话和扩展配置引用的模型。启动和保存配置时也会检查这些模型引用。
 
@@ -701,6 +716,7 @@ ext-usage 的 Panel 通过 `GET /api/ext/usage/report` 调用 `queryUsage()`。�
   - hook 超时；单实例锁；abortRun → aborted 状态、notice、残留 steer 丢弃
   - Run 失败：Notice 写入、`onRunError` 调用、Signal 不重放
   - Compaction：切点落在 Run 边界、`before_compact` 优先级与兜底、`compacted` 在 rebuild 前完成、摘要失败时上下文不变、`sofia.compact()` 空闲/运行中两种时机、重建上下文正确
+  - Session：重建只含 `session` 之后的检查点与条目、不带摘要；空闲/运行中两种时机；待开启期间不 steer；覆盖待压缩标记；无新条目时 `skipped`；用量估算从 Session 起点算起；之后的压缩不越过 Session 起点
   - 重启恢复：interrupted Notice、Section/工具 diff
   - Section 不变时不产生补丁；工具变更只在 Run 边界生效
 - 各扩展自带单测；不做 Telegram / Electron 端到端自动化。

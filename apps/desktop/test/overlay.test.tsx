@@ -1,6 +1,8 @@
+import type { KeyboardEvent } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { OverlayApp } from "../src/OverlayApp"
+import { useCommandHints } from "../src/commands"
 import { useAvatarSession } from "../src/useAvatarSession"
 import { initialChatState } from "../src/protocol"
 import type { DesktopPresence } from "../src/useLauncher"
@@ -28,7 +30,7 @@ function render({ active = true, dnd = false, bubbles = [] as typeof messages, t
       runState: thinking ? "thinking" : "idle" },
     overlayBubbles: bubbles, dismissBubble: vi.fn(), connection: "online",
     lastCue: null, speaking: false, loadingHistory: false, historyUpdate: { reset: true },
-    sendTouch: vi.fn(), sendPresence: vi.fn(), retry: vi.fn(), stop: vi.fn(),
+    sendTouch: vi.fn(), sendPresence: vi.fn(), retry: vi.fn(), stop: vi.fn(), newSession: vi.fn(),
     say: vi.fn(), loadOlder: vi.fn(), reportError: vi.fn(),
   }
   vi.mocked(useAvatarSession).mockReturnValue({
@@ -38,6 +40,37 @@ function render({ active = true, dnd = false, bubbles = [] as typeof messages, t
 }
 beforeEach(() => { vi.stubGlobal("window", { sofiaLauncher: {} }) })
 afterEach(() => { vi.unstubAllGlobals() })
+
+it("offers matching slash commands and leaves exact Enter and IME keys to the input", () => {
+  const setDraft = vi.fn()
+  let hints: ReturnType<typeof useCommandHints>
+  function QuickHints({ draft }: { draft: string }) {
+    hints = useCommandHints(draft, setDraft)
+    return hints.list
+  }
+  function press(key: string, nativeEvent = {}) {
+    const event = { key, nativeEvent, defaultPrevented: false, preventDefault() { this.defaultPrevented = true } }
+    const handled = hints.onKeyDown(event as KeyboardEvent)
+    expect(event.defaultPrevented).toBe(handled)
+    return handled
+  }
+  expect(renderToStaticMarkup(<QuickHints draft="/x" />)).toBe("")
+  expect(renderToStaticMarkup(<QuickHints draft="hello" />)).toBe("")
+  expect(renderToStaticMarkup(<QuickHints draft="/n" />)).toMatch(/aria-selected="true"[^>]*>\/new · 开启新会话/)
+  expect(press("ArrowDown")).toBe(true)
+  expect(press("ArrowUp")).toBe(true)
+  expect(press("Enter", { isComposing: true })).toBe(false)
+  expect(press("Tab", { keyCode: 229 })).toBe(false)
+  expect(press("Escape")).toBe(true)
+  expect(setDraft).not.toHaveBeenCalled()
+  for (const key of ["Tab", "Enter"]) {
+    renderToStaticMarkup(<QuickHints draft="/" />)
+    expect(press(key)).toBe(true)
+    expect(setDraft).toHaveBeenLastCalledWith("/new")
+  }
+  renderToStaticMarkup(<QuickHints draft="/new" />)
+  expect(press("Enter")).toBe(false)
+})
 
 it("mounts the Avatar and three resident controls only in the active Overlay", () => {
   expect(render({ active: false })).toBe("")

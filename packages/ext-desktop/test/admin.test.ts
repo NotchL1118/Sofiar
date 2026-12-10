@@ -175,7 +175,7 @@ it("密钥文件损坏或请求 JSON 无效时隐藏原文", async () => {
   expect(await badBody.json()).toEqual({ error: "invalid JSON body" })
 })
 
-it("列出扩展、校验和保存配置，支持停止、压缩与重启", async () => {
+it("列出扩展、校验和保存配置，支持停止、压缩、开启新会话与重启", async () => {
   const t = await boot({ extensions: [{ name: "example", setup() {} }] })
   expect((await t.call("GET", "/api/extensions")).body.map((e: ExtensionInfo) => [e.name, e.status])).toEqual([["example", "loaded"], ["desktop", "loaded"]])
   expect((await t.call("GET", "/api/extensions")).body[1].configSchema.properties.port.type).toBe("number")
@@ -189,6 +189,10 @@ it("列出扩展、校验和保存配置，支持停止、压缩与重启", asyn
 
   expect((await t.call("POST", "/api/stop")).body).toEqual({ ok: true })
   expect((await t.call("POST", "/api/compact")).status).toBe(200)
+  t.kernel.timeline.append({ type: "notice", data: { text: "旧会话" } })
+  expect(await t.call("POST", "/api/session")).toEqual({ status: 200, body: { ok: true } })
+  await t.kernel.whenIdle()
+  expect(t.kernel.timeline.query({ types: ["session"] })).toMatchObject([{ data: { reason: "overview" } }])
   expect((await t.call("POST", "/api/restart")).status).toBe(200)
   await vi.waitFor(() => expect(t.calls).toEqual(["restart"]))
   expect((await t.call("GET", "/api/nope")).status).toBe(404)

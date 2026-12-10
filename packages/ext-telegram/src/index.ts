@@ -214,6 +214,7 @@ export default defineExtension<TelegramConfig>({
       const text: string = m.text ?? m.caption ?? ""
 
       if (isOwner && /^\/stop(@\w+)?\s*$/.test(text)) return sofia.abortRun("owner /stop") // 不产生 Signal
+      if (isOwner && /^\/new(@\w+)?\s*$/.test(text)) return sofia.newSession("telegram /new")
 
       const room = roomOf(m.chat)
       remember(room, isOwner)

@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server"
 import { expect, it, vi } from "vitest"
+import { ChatStream } from "../src/ChatStream"
 import { currentTurn, SpeechCard } from "../src/SpeechCard"
 import { initialChatState, type ChatItem, type ChatState } from "../src/protocol"
 import type { useDesktop } from "../src/useDesktop"
@@ -27,14 +28,26 @@ it("keeps the available replies when the history page starts mid-turn", () => {
   expect(currentTurn([])).toEqual({ owner: undefined, replies: [] })
 })
 
-function render(items: ChatItem[], chat: Partial<ChatState> = {}, connection: ReturnType<typeof useDesktop>["connection"] = "online") {
-  const desktop: ReturnType<typeof useDesktop> = {
+function desktopFor(items: ChatItem[], chat: Partial<ChatState>, connection: ReturnType<typeof useDesktop>["connection"]) {
+  return {
     chat: { ...initialChatState, items, ...chat }, connection, lastCue: null,
     overlayBubbles: [], dismissBubble: vi.fn(), speaking: false, loadingHistory: false, historyUpdate: { reset: true },
-    sendTouch: vi.fn(), sendPresence: vi.fn(), retry: vi.fn(), stop: vi.fn(), say: vi.fn(), loadOlder: vi.fn(), reportError: vi.fn(),
+    sendTouch: vi.fn(), sendPresence: vi.fn(), retry: vi.fn(), stop: vi.fn(), newSession: vi.fn(), say: vi.fn(), loadOlder: vi.fn(), reportError: vi.fn(),
   }
-  return renderToStaticMarkup(<SpeechCard desktop={desktop} preview={vi.fn()} statusText="在线" />)
 }
+
+function render(items: ChatItem[], chat: Partial<ChatState> = {}, connection: ReturnType<typeof useDesktop>["connection"] = "online") {
+  return renderToStaticMarkup(<SpeechCard desktop={desktopFor(items, chat, connection)} preview={vi.fn()} statusText="在线" />)
+}
+
+it("shows a Session divider in the chat stream and starts the theater card fresh", () => {
+  const divider: ChatItem = { id: "session", seq: 3, role: "session", text: "新会话", at: 3 }
+  const items = [owner, reply, divider]
+  const stream = renderToStaticMarkup(<ChatStream desktop={desktopFor(items, {}, "online")} preview={vi.fn()} />)
+  expect(stream).toMatch(/看这里.*?看到了.*?class="time-divider"[^>]*>新会话</s)
+  expect(render(items)).toContain("和 Sofia 打个招呼吧")
+  expect(currentTurn([...items, more])).toEqual({ owner: undefined, replies: [more] })
+})
 
 it("shows the Owner's text and image above Sofia's formatted replies", () => {
   const html = render([owner, reply, more])

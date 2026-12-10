@@ -8,6 +8,7 @@ import type { useDesktop } from "./useDesktop"
 export function currentTurn(items: ChatItem[]) {
   for (let i = items.length - 1; i >= 0; i--) {
     const item = items[i]!
+    if (item.role === "session") return { owner: undefined, replies: items.slice(i + 1) }
     if (item.role === "me") return { owner: item, replies: items.slice(i + 1) }
     if (item.proactive && !items[i - 1]?.proactive) return { owner: undefined, replies: items.slice(i) }
   }
@@ -39,7 +40,7 @@ export function SpeechCard({ desktop, preview, statusText }: {
         {replies[0]?.proactive && <span className="message-tag">主动留言</span>}
       </header>
       <div className="speech-lines" ref={lines} role="log" aria-label="Sofia 的回复">
-        {!chat.items.length && chat.runState === "idle" && <p>和 Sofia 打个招呼吧</p>}
+        {!owner && !replies.length && chat.runState === "idle" && <p>和 Sofia 打个招呼吧</p>}
         {replies.map(item => <Markdown key={item.id} text={item.text} />)}
         {chat.runState === "thinking" && <div className="thinking-bubble" role="status" aria-label="Sofia 正在思考"><i /><i /><i /></div>}
         <ChatNotices desktop={desktop} />

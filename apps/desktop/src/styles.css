@@ -675,6 +675,9 @@ html.is-overlay, .is-overlay body, .is-overlay #root { background: transparent; 
 .composer:has(textarea:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .composer-actions { display: contents; }
 .attach-button { grid-area: 2 / 1; }
+.command-hints { grid-area: 1 / 1 / 2 / -1; display: flex; gap: 4px; margin-bottom: 6px; }
+.command-hints button { padding: 5px 9px; border-radius: 6px; text-align: left; }
+.command-hints button:is(:hover, [aria-selected="true"]) { background: var(--hover); color: var(--accent); }
 .composer-hint { grid-area: 2 / 3; align-self: center; color: var(--faint); font-size: 11px; }
 .composer-actions .send-button { grid-area: 2 / 4; }
 @container (max-width: 520px) {

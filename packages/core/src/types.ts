@@ -81,12 +81,16 @@ declare module "@earendil-works/pi-agent-core" {
 
 // ───────────────────────── Timeline ─────────────────────────
 
-export type EntryType = "system" | "signal" | "recall" | "assistant" | "toolResult" | "notice" | "compaction" | "user"
+export type EntryType = "system" | "signal" | "recall" | "assistant" | "toolResult" | "notice" | "compaction" | "session" | "user"
 
 export interface CompactionData {
   summary: string
   firstKeptSeq: number
   tokensBefore: number
+}
+
+export interface SessionData {
+  reason?: string
 }
 
 export interface TimelineEntry {
@@ -97,7 +101,7 @@ export interface TimelineEntry {
   runId?: string
   /** RoomRef.id */
   room?: string
-  /** signal → Signal；recall → {from, items}；notice → {text}；compaction → CompactionData；其余为 pi 原生消息 */
+  /** signal → Signal；recall → {from, items}；notice → {text}；compaction → CompactionData；session → SessionData；其余为 pi 原生消息 */
   data: unknown
 }
 
@@ -220,6 +224,7 @@ export type SofiaEvent = { at: number; runId?: string; /** 所属 Run 内的第�
   | { type: "section_patch"; sections: string[] }
   | { type: "tools_patch"; added: string[]; removed: string[] }
   | { type: "compaction"; reason: CompactionReason; ok: boolean; tokensBefore: number; tokensAfter?: number; by?: string; error?: string }
+  | { type: "session"; reason?: string; skipped?: boolean }
   | { type: "hook"; ext: string; event: HookName; ms: number; error?: string; outcome?: HookEffect }
   | { type: "ext_error"; ext: string; error: string }
   | { type: "log"; ext: string; level: LogLevel; message: string; data?: unknown }
@@ -354,6 +359,7 @@ export interface SofiaAPI<Config = unknown> {
   currentRun(): { id: string; focusRoom?: RoomRef } | undefined
   abortRun(reason?: string): void
   compact(reason?: string): void
+  newSession(reason?: string): void
 
   readonly host: HostAPI
 }

@@ -11,7 +11,7 @@ export const ROOM: RoomRef = { channel: "desktop", id: "desktop:direct:main", la
 export interface DesktopChatItem {
   seq: number
   id: string
-  role: "me" | "her"
+  role: "me" | "her" | "session"
   text: string
   images?: { data: string; mimeType: string }[]
   proactive?: true
@@ -20,6 +20,7 @@ export interface DesktopChatItem {
 
 function project(entry: TimelineEntry): DesktopChatItem[] {
   const { seq, id, at } = entry
+  if (entry.type === "session") return [{ seq, id, at, role: "session", text: "新会话" }]
   if (entry.type === "signal" && entry.room === ROOM.id) {
     const signal = entry.data as Signal
     if (signal.source?.kind !== "room") return []
@@ -85,7 +86,7 @@ function historyPage(newestFirst: Iterable<TimelineEntry>, limit: number, draini
 function* diskEntries(db: DatabaseSync, beforeSeq?: number): Generator<TimelineEntry> {
   // 沿 INTEGER PRIMARY KEY 倒序扫描；按 room/type 走多个索引会先排序整个候选集。
   const select = `SELECT seq, id, at, type, room, data FROM entries NOT INDEXED
-    WHERE ((room = ? AND type IN ('signal', 'assistant')) OR type = 'toolResult')`
+    WHERE ((room = ? AND type IN ('signal', 'assistant')) OR type IN ('toolResult', 'session'))`
   const chunkSize = 200
   const newest = db.prepare(select + " ORDER BY seq DESC LIMIT ?")
   const earlier = db.prepare(select + " AND seq < ? ORDER BY seq DESC LIMIT ?")
@@ -106,7 +107,7 @@ function* diskEntries(db: DatabaseSync, beforeSeq?: number): Generator<TimelineE
 export function readHistory(sofia: HistorySource, limit: number, beforeSeq?: number, draining?: DrainingReplies): { items: DesktopChatItem[]; hasMore: boolean } {
   const path = join(sofia.home, "timeline.db")
   if (!existsSync(path)) {
-    const entries = sofia.timeline.query({ types: ["signal", "assistant", "toolResult"] })
+    const entries = sofia.timeline.query({ types: ["signal", "assistant", "toolResult", "session"] })
       .filter((entry) => beforeSeq === undefined || entry.seq < beforeSeq)
     return historyPage(entries.reverse(), limit, draining)
   }

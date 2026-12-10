@@ -78,6 +78,14 @@ describe("Timeline filtering", () => {
     expect(summaryOf(signal)).toContain("[图片]")
   })
 
+  it("summarizes and filters Session boundaries with and without a recorded reason", () => {
+    const earlier = entry(5, "session")
+    const later = entry(6, "session", undefined, { reason: "overview" })
+    expect(summaryOf(earlier)).toBe("开启新会话")
+    expect(summaryOf(later)).toBe("开启新会话 · overview")
+    expect(filterEntries([...entries, earlier, later], { ...defaults, types: ["session"] }, runs)).toEqual([earlier, later])
+  })
+
   it("only compacts a Signal followed by the Silence Token without tool calls or errors", () => {
     const quiet = (extra: object[] = [], stopReason = "stop") => entry(2, "assistant", "r", {
       content: [{ type: "text", text: " [[NO_REPLY]] " }, ...extra], stopReason,

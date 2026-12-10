@@ -76,6 +76,8 @@
 .tl-notice .tl-text { color: var(--text); }
 .tl-standalone { padding: 12px 16px; }
 .tl-standalone-meta { margin-bottom: 8px; }
+.tl-session { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; padding: 8px 16px; border-block: 1px solid var(--border); font-size: 12px; overflow-wrap: anywhere; }
+.tl-session span { font: 10px var(--tl-mono); }
 .tl-inspector { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 12px; align-items: start; }
 .tl-list-head { color: var(--muted); }
 .tl-list-head h2 { color: var(--text); }

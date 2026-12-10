@@ -67,6 +67,8 @@ export function summaryOf(entry: TimelineEntry): string {
       return strings(data.items).join(" · ")
     case "compaction":
       return str(data.summary)
+    case "session":
+      return ["开启新会话", str(data.reason)].filter(Boolean).join(" · ")
     case "notice":
       return str(data.text)
     case "system":

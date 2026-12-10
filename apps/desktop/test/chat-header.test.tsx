@@ -37,6 +37,7 @@ it("opens in the side layout with the light scene and a full conversation", () =
   const html = renderToStaticMarkup(<App />)
   expect(html).toContain('data-layout="side" data-scene="sunlit"')
   expect(html).toContain('class="stage-nameplate"')
+  expect(html).toMatch(/aria-label="添加图片".*?aria-label="开启新会话" disabled/s)
   expect(html).toContain("和 Sofia 打个招呼吧")
   expect(html).not.toContain("桌宠模式")
   expect(html).not.toContain("对话记录")

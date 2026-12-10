@@ -37,6 +37,32 @@ describe("desktop chat state", () => {
     expect(chatReducer(state, { type: "user_message", item: ack }).items).toEqual([durable])
   })
 
+  it("shows a new Session between messages live and after reloading older history", () => {
+    const older = item(1, "上次的话")
+    const divider: ChatItem = { seq: 2, id: "entry-2", role: "session", text: "新会话", at: 2000 }
+    const live = { type: "session" as const, at: divider.at }
+    expect(parseServerFrame(live)).toEqual(live)
+    expect(parseServerFrame({ type: "new_session" })).toBeNull()
+    let state = chatReducer(initialChatState, { type: "history", items: [older], hasMore: false, reset: true })
+    state = chatReducer(state, live)
+    expect(state.items).toEqual([older, { ...divider, seq: 0, id: expect.any(String) }])
+
+    const latest = item(3, "这次的话")
+    state = chatReducer(state, { type: "history", items: [latest], hasMore: true, reset: true })
+    const page = { type: "history" as const, items: [older, divider], hasMore: false, reset: false }
+    expect(parseServerFrame(page)).toEqual(page)
+    expect(chatReducer(chatReducer(state, page), page).items).toEqual([older, divider, latest])
+    expect(parseServerFrame({ type: "session" })).toBeNull()
+  })
+
+  it("shows an optimistic /new bubble only when it is a chat message", () => {
+    const say = { type: "optimistic" as const, clientId: "a", text: " /new ", at: 1 }
+    expect(chatReducer(initialChatState, say).items).toEqual([])
+    const images = [{ data: "AQ==", mimeType: "image/png" }]
+    expect(chatReducer(initialChatState, { ...say, images }).items[0]).toMatchObject({ text: say.text, images })
+    expect(chatReducer(initialChatState, { ...say, text: "/new later" }).items[0]?.text).toBe("/new later")
+  })
+
   it("keeps distinct bubbles at the same seq once and in server order across overlapping pages", () => {
     const first = { ...item(9, "第一句"), id: "entry-9#0" }
     const second = { ...item(9, "第二句"), id: "entry-9#1" }

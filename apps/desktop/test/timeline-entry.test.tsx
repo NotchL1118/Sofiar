@@ -1,7 +1,9 @@
 import { renderToStaticMarkup } from "react-dom/server"
-import { expect, it } from "vitest"
+import { expect, it, vi } from "vitest"
 import { EntryBody, TimelineHttpUrl } from "../src/timeline/Entry"
+import Timeline from "../src/timeline/Timeline"
 import { pairTools, type TimelineEntry } from "../src/timeline/records"
+import * as timeline from "../src/timeline/useTimeline"
 
 function entry(seq: number, type: string, data: unknown): TimelineEntry {
   return { seq, id: "id-" + seq, at: seq * 1000, runId: "run", type, data }
@@ -15,6 +17,19 @@ function renderEntry(item: TimelineEntry, entries = [item]) {
     <EntryBody entry={item} tools={pairTools(entries)} />
   </TimelineHttpUrl.Provider>)
 }
+
+it("新会话可按类型筛选，在两个 Run 卡片之间显示为横幅", () => {
+  const first = entry(1, "assistant", { content: "之前的话" })
+  const boundary = { ...entry(2, "session", { reason: "desktop button" }), runId: undefined }
+  const next = { ...entry(3, "assistant", { content: "之后的话" }), runId: "next" }
+  vi.spyOn(timeline, "useTimeline").mockReturnValueOnce({
+    entries: [first, boundary, next], meta: { rooms: [], runs: {} }, canLoadOlder: false,
+    loading: null, error: "", hasEvents: false, refresh: vi.fn(), older: vi.fn(),
+  })
+  const html = renderToStaticMarkup(<Timeline httpUrl={httpUrl} eventVersion={0} />)
+  expect(html).toContain('aria-pressed="false">新会话</button>')
+  expect(html).toMatch(/之前的话.*?<\/article><div class="tl-session [^"]*"><strong>开启新会话 · desktop button<\/strong>.*?<article.*?之后的话/s)
+})
 
 it("按 Signal 正文顺序显示文字与懒加载图片", () => {
   const signal = entry(12, "signal", { content: [

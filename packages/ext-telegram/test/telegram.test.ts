@@ -126,6 +126,17 @@ it("群聊按账号识别 Owner，并规范化贴纸、图片、回复与 @ 提�
   expect(t.tg.sent()).toEqual([])
 })
 
+it("Contact 的 /new 是普通消息，Owner 的 /new 可带机器人名称并开启新会话", async () => {
+  const t = await boot()
+  t.faux.setResponses([fauxAssistantMessage("[[NO_REPLY]]")])
+  t.tg.push({ chat: group, from: { id: 222, first_name: owner.first_name }, text: "/new" })
+  await t.settle()
+  t.tg.push({ chat: group, from: owner, text: "/new@sofia_bot " })
+  await t.settle()
+  expect(t.signals()).toMatchObject([{ source: { sender: { isOwner: false } }, content: [{ text: "/new" }] }])
+  expect(t.kernel.timeline.query({ types: ["session"] })).toMatchObject([{ data: { reason: "telegram /new" } }])
+})
+
 it("telegram_send 工具跨 Room 发言；Section 列出 Owner 的私聊与群；投递短暂失败会重试", async () => {
   const t = await boot()
   t.faux.setResponses([fauxAssistantMessage("嗯"), fauxAssistantMessage([fauxToolCall("telegram_send", { room: `telegram:direct:${OWNER}`, text: "群里有人找你", replyToMessageId: 7 })], { stopReason: "toolUse" }), fauxAssistantMessage("好的")])

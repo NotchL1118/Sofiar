@@ -40,6 +40,7 @@ import {
   type RunStatus,
   SECTION_NAME_RE,
   type SectionProvider,
+  type SessionData,
   type Signal,
   type SignalInput,
   type SofiaAPI,
@@ -155,9 +156,10 @@ export class Kernel {
   private regSeq = 0
 
   private run: ActiveRun | undefined
-  private compacting = false
+  private rebuilding = false
   private compactAbort: AbortController | undefined
   private pendingCompact = false
+  private pendingSession: SessionData | undefined
   private started = false
   private stopping = false
   /** Signal 入队前的 `signal` hook 是异步的；串成一条链以保持到达顺序 */
@@ -294,20 +296,21 @@ export class Kernel {
     this.queue.clear()
     if (this.run) this.abortRun("shutdown")
     else this.compactAbort?.abort()
-    while (this.run || this.compacting) await new Promise<void>((resolve) => this.idleWaiters.push(resolve))
+    while (this.run || this.rebuilding) await new Promise<void>((resolve) => this.idleWaiters.push(resolve))
     await Promise.allSettled([...this.deliveries.values()])
     await this.hooks.run("shutdown", () => ({ reason }), { timeoutMs: this.cfg.hookTimeoutMs })
     this.timeline.close()
   }
 
-  /** 等到没有 Run、没有压缩、没有就绪桶且投递都已落定。仍在防抖中的桶不算。 */
+  /** 等到 Run、Session、压缩、就绪桶与投递都已处理。仍在防抖中的桶不算。 */
   async whenIdle(): Promise<void> {
     for (;;) {
       const intake = this.intake
       await intake
       await Promise.allSettled([...this.deliveries.values()])
       if (intake !== this.intake) continue
-      if (!this.run && !this.compacting && !this.pendingCompact && !this.queue.hasReady()) return
+      const pending = this.pendingSession || this.pendingCompact || this.queue.hasReady()
+      if (!this.run && !this.rebuilding && (!pending || this.stopping)) return
       await new Promise<void>((resolve) => this.idleWaiters.push(resolve))
     }
   }
@@ -329,6 +332,11 @@ export class Kernel {
   /** 请求压缩：空闲时立即执行，否则在当前 Run 结束后、下一个 Run 开始前执行（§7.3）。 */
   requestCompact(): void {
     this.pendingCompact = true
+    this.schedule()
+  }
+
+  requestNewSession(reason?: string): void {
+    this.pendingSession = { reason }
     this.schedule()
   }
 
@@ -360,7 +368,7 @@ export class Kernel {
 
     const run = this.run
     const room = signal.source.room
-    if (run?.steerable && room && run.info.focusRoom?.id === room.id) {
+    if (!this.pendingSession && run?.steerable && room && run.info.focusRoom?.id === room.id) {
       this.agent.steer({ role: "signal", signal, timestamp: signal.at })
       this.emit({ type: "steered", signal })
       return
@@ -372,17 +380,19 @@ export class Kernel {
     })
   }
 
-  /** 唯一的"思考流"空闲时，选择下一件事：待办的压缩优先，其次是就绪桶（§4.2）。 */
+  /** 唯一的"思考流"空闲时，依次处理待开启的 Session、压缩和就绪桶。 */
   private schedule(): void {
-    if (this.run || this.compacting) return
+    if (this.run || this.rebuilding) return
     if (!this.started || this.stopping) return this.wakeIdleWaiters()
-    if (this.pendingCompact) {
+    const session = this.pendingSession
+    if (session || this.pendingCompact) {
+      this.pendingSession = undefined
       this.pendingCompact = false
-      this.compacting = true
-      void this.compact("manual")
+      this.rebuilding = true
+      void (session ? this.startSession(session) : this.compact("manual"))
         .catch((e) => this.kernelError(e))
         .finally(() => {
-          this.compacting = false
+          this.rebuilding = false
           this.schedule()
         })
       return
@@ -737,7 +747,7 @@ export class Kernel {
     }
   }
 
-  /** 全量 system 检查点：Compaction 之后、重建上下文的第一条。 */
+  /** 全量 system 检查点是重建后上下文的第一条消息。 */
   private writeCheckpoint(messages: AgentMessage[], run: ActiveRun | undefined): void {
     const current = getCurrentSystemMessage(messages)?.sections ?? {}
     // Run 进行中工具集不变，沿用本 Run 的；Run 之间取注册表当前内容
@@ -750,6 +760,15 @@ export class Kernel {
       timestamp: Date.now(),
     }
     this.persist(checkpoint, run)
+  }
+
+  private async startSession(data: SessionData): Promise<void> {
+    const ctx = this.timeline.loadContext()
+    if (ctx.messages.every((m) => m.role === "system")) return this.emit({ type: "session", ...data, skipped: true })
+    const entry = this.timeline.append({ type: "session", data })
+    // 传入当前上下文：Section provider 出错时沿用现值（computeSections）
+    this.writeCheckpoint(ctx.messages, undefined)
+    this.emit({ type: "session", ...data, at: entry.at })
   }
 
   // ═══════════════════════════ Compaction（§7.3） ═══════════════════════════
@@ -992,6 +1011,7 @@ export class Kernel {
       currentRun: () => this.currentRun(),
       abortRun: (reason) => this.abortRun(reason),
       compact: () => this.requestCompact(),
+      newSession: (reason) => this.requestNewSession(reason),
       host,
     }
   }

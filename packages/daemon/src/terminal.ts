@@ -5,6 +5,7 @@
  *   /room <名字> [group]   切换（或新建）Room；默认是私聊
  *   /as <名字>             以某个 Contact 的身份发言      /me   变回 Owner
  *   /stop                  打断当前 Run                    /compact  立即压缩
+ *   /new                   开启新 Session
  *   /rooms                 列出 Room                       /quit     退出
  */
 import { createInterface } from "node:readline"
@@ -90,6 +91,8 @@ export function createTerminalExtension(options: TerminalOptions = {}): Extensio
             return sofia.abortRun(), true
           case "compact":
             return sofia.compact(), true
+          case "new":
+            return sofia.newSession("terminal /new"), true
           case "quit":
           case "exit":
             return options.onQuit?.(), true
@@ -118,7 +121,7 @@ export function createTerminalExtension(options: TerminalOptions = {}): Extensio
         })
         rl.on("close", () => options.onQuit?.())
         sofia.on("shutdown", () => rl.close())
-        print("Sofia 已启动。直接输入就是对她说话；/room /as /me /stop /compact /rooms /quit")
+        print("Sofia 已启动。直接输入就是对她说话；/room /as /me /stop /compact /new /rooms /quit")
       })
     },
   })

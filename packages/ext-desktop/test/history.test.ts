@@ -17,6 +17,7 @@ it.each([false, true])("同一条记录的气泡整组翻页，保留原顺序�
   })
   // 四个空格开头的代码行不会开启 Markdown 围栏。
   const older = assistant("    ```\n\n早安")
+  const session = timeline.append({ type: "session", data: {} })
   const code = "~~~\n\n[act: blush]\n~~~"
   const raw = "[act: nod]\n\n[act: smile,\n blush] 第一条\n  \n" + code + "\n\n[act: unknown]\n\n  第三条  "
   const reply = assistant(raw)
@@ -42,6 +43,9 @@ it.each([false, true])("同一条记录的气泡整组翻页，保留原顺序�
     items: [replies[0]], hasMore: true,
   })
   expect(readHistory(source, 1, reply.seq)).toEqual({
+    items: [{ seq: session.seq, id: session.id, at: session.at, role: "session", text: "新会话" }], hasMore: true,
+  })
+  expect(readHistory(source, 1, session.seq)).toEqual({
     items: [
       { seq: older.seq, id: older.id + "#0", at: older.at, role: "her", text: "```" },
       { seq: older.seq, id: older.id + "#1", at: older.at, role: "her", text: "早安" },

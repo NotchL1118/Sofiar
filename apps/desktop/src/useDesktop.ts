@@ -154,6 +154,9 @@ export function useDesktop(url: string, capabilities: AvatarCapabilities | null,
   function stop() {
     transmit({ type: "stop" })
   }
+  function newSession() {
+    transmit({ type: "new_session" })
+  }
   function loadOlder() {
     if (!chat.hasMore || pageInFlight.current) return
     const oldest = chat.items.find(item => item.seq > 0)
@@ -164,5 +167,5 @@ export function useDesktop(url: string, capabilities: AvatarCapabilities | null,
   const reportError = useCallback((message: string) => dispatch({ type: "localError", message }), [])
 
   const speaking = articulating || chat.runState === "speaking"
-  return { chat, connection, lastCue, overlayBubbles, dismissBubble, speaking, historyUpdate, loadingHistory, say, stop, sendPresence, sendTouch, loadOlder, retry, reportError }
+  return { chat, connection, lastCue, overlayBubbles, dismissBubble, speaking, historyUpdate, loadingHistory, say, stop, newSession, sendPresence, sendTouch, loadOlder, retry, reportError }
 }

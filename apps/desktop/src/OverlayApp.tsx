@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react"
 import { ArrowUp, Expand, EyeOff, GripHorizontal, MessageCircle, Moon } from "lucide-react"
 import { AvatarView, type AvatarHandle } from "./AvatarView"
+import { useCommandHints } from "./commands"
 import { useOverlayBubbleSeconds, useTheme } from "./preferences"
 import { createOverlayInteraction } from "./overlay-pointer"
 import { useAvatarSession } from "./useAvatarSession"
@@ -42,6 +43,7 @@ function Overlay({ session, api, presence }: {
   const menu = panel === "menu"
   const input = useRef<HTMLInputElement>(null)
   const [text, setText] = useState("")
+  const hints = useCommandHints(text, setText)
   const grip = useRef<HTMLButtonElement>(null)
   const menuItem = useRef<HTMLButtonElement>(null)
   const report = (error: Error) => desktop.reportError(error.message)
@@ -59,7 +61,7 @@ function Overlay({ session, api, presence }: {
   const hasSpeech = !presence.dnd && (desktop.overlayBubbles.length > 0 || thinking)
   useLayoutEffect(() => {
     pointer.current?.refresh()
-  }, [desktop.overlayBubbles, hasSpeech, thinking, panel])
+  }, [desktop.overlayBubbles, hasSpeech, thinking, panel, !!hints.list])
   const online = desktop.connection === "online"
   return <main className="overlay-app" data-engaged={engaged || menu || quick} aria-label="Sofia 桌面驻留"
     onContextMenu={event => {
@@ -68,7 +70,7 @@ function Overlay({ session, api, presence }: {
       setPanel("menu")
     }}
     onKeyDown={event => {
-      if (event.key === "Escape" && !event.nativeEvent.isComposing) {
+      if (event.key === "Escape" && !event.defaultPrevented && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) {
         setPanel(null)
         if (menu) grip.current?.focus()
       }
@@ -104,8 +106,10 @@ function Overlay({ session, api, presence }: {
         setPanel(null)
       }
     }}>
-      <input ref={input} type="text" aria-label="快速回复" value={text} onChange={event => setText(event.target.value)}
+      {hints.list}
+      <input ref={input} type="text" aria-label="快速回复" {...hints.inputProps}
         placeholder={online ? "给 Sofia 留句话…" : "正在等待连接…"} onKeyDown={event => {
+          if (hints.onKeyDown(event)) return
           if (event.key === "Enter" && (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229)) event.preventDefault()
         }} />
       <button className="send-button" aria-label="发送回复" disabled={!online || !text.trim()}><ArrowUp size={16} /></button>

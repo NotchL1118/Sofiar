@@ -11,11 +11,11 @@ export function when(at: number, full = false): string {
 
 export const typeLabels = new Map(Object.entries({
   signal: "消息/信号", assistant: "Sofia 回复", toolResult: "工具结果", compaction: "上下文压缩",
-  notice: "系统通知", recall: "记忆召回", system: "系统提示词变更", user: "用户",
+  session: "新会话", notice: "系统通知", recall: "记忆召回", system: "系统提示词变更", user: "用户",
 }))
 
 const typeColors: Record<string, string> = {
-  signal: "accent", assistant: "violet", recall: "violet", toolResult: "blue", notice: "amber", compaction: "blue",
+  signal: "accent", assistant: "violet", recall: "violet", toolResult: "blue", notice: "amber", compaction: "blue", session: "blue",
 }
 
 export function Tag({ type }: { type: string }) {
@@ -155,6 +155,8 @@ export function EntryBody({ entry, tools, inspect = false, onPreview }: {
       return <details className="tl-compaction" open={inspect || undefined}><summary>
         <FoldVertical size={16} /><strong>上下文压缩</strong><span>· 压缩前 {typeof data.tokensBefore === "number" ? data.tokensBefore.toLocaleString() : "—"} tok</span><ChevronRight size={14} className="tl-chevron" />
       </summary><p className="tl-text">{str(data.summary) || "摘要为空"}</p></details>
+    case "session":
+      return <p className="tl-text">{summaryOf(entry)}</p>
     case "notice":
       return <div className="tl-notice"><Bell size={15} /><div><strong>{typeLabels.get("notice")}</strong><p className="tl-text">{str(data.text)}</p></div></div>
     case "system":

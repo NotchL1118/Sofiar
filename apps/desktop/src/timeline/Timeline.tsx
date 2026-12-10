@@ -10,7 +10,7 @@ import {
 } from "./records"
 import "./timeline.css"
 
-const types = ["signal", "assistant", "toolResult", "compaction", "notice", "recall"]
+const types = ["signal", "assistant", "toolResult", "compaction", "session", "notice", "recall"]
 const viewKey = "sofia.timeline.view"
 type View = "cards" | "inspector"
 
@@ -68,9 +68,14 @@ const Cards = memo(function Cards({ entries, visible, meta, tools, onPreview }: 
       const matches = group.entries.filter(entry => selection.has(entry.seq))
       return matches.length > 0 && <RunCard key={group.entries[0]!.seq} entries={group.entries} visible={matches} meta={meta.runs[group.id]} tools={tools} onPreview={onPreview} />
     }
-    return selection.has(group.entry.seq) && <article className="panel tl-standalone" key={group.entry.seq}>
-      <div className="tl-standalone-meta"><Tag type={group.entry.type} /><span>#{group.entry.seq}</span><time>{when(group.entry.at, true)}</time></div>
-      <EntryBody entry={group.entry} tools={tools} onPreview={onPreview} />
+    const { entry } = group
+    if (!selection.has(entry.seq)) return null
+    if (entry.type === "session") return <div className="tl-session tl-blue" key={entry.seq}>
+      <strong>{summaryOf(entry)}</strong><span>#{entry.seq} · <time>{when(entry.at, true)}</time></span>
+    </div>
+    return <article className="panel tl-standalone" key={entry.seq}>
+      <div className="tl-standalone-meta"><Tag type={entry.type} /><span>#{entry.seq}</span><time>{when(entry.at, true)}</time></div>
+      <EntryBody entry={entry} tools={tools} onPreview={onPreview} />
     </article>
   })}</div>
 })

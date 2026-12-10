@@ -65,7 +65,7 @@ export function messageToEntry(message: AgentMessage): { type: string; data: unk
   }
 }
 
-/** 条目 → AgentMessage；compaction 条目没有对应消息。 */
+/** 条目 → AgentMessage；compaction 和 session 条目没有对应消息。 */
 export function entryToMessage(entry: TimelineEntry): AgentMessage | undefined {
   switch (entry.type) {
     case "signal": {
@@ -97,12 +97,12 @@ function isFailedAssistant(entry: TimelineEntry): boolean {
 /** 从 Timeline 重建出的工作上下文。 */
 export interface LoadedContext {
   messages: AgentMessage[]
-  /** 从这个消息下标起，assistant 的 usage 才对应最近一次压缩后的上下文。未压缩时为 0。 */
+  /** 从这个消息下标起，assistant 的 usage 才对应当前工作上下文。 */
   usageStartIndex: number
   /** 进入上下文的非 system 条目（已剔除 error/aborted assistant），按 seq 正序；供切点计算。 */
   entries: TimelineEntry[]
   previousSummary: string | undefined
-  /** 最近一次 compaction 之后还没有全量 system 检查点（写入中途崩溃）。 */
+  /** 最近一次 compaction 或 session 之后还没有全量 system 检查点（写入中途崩溃）。 */
   missingCheckpoint: boolean
 }
 
@@ -198,22 +198,19 @@ export class Timeline {
     return rows.map((r) => r.id)
   }
 
-  // ───────────── 重建上下文（§7.3） ─────────────
-
-  latestCompaction(): (TimelineEntry & { data: CompactionData }) | undefined {
-    const row = this.db.prepare("SELECT * FROM entries WHERE type = 'compaction' ORDER BY seq DESC LIMIT 1").get() as
-      | Row
-      | undefined
-    return row ? (toEntry(row) as TimelineEntry & { data: CompactionData }) : undefined
-  }
+  // ───────────── 重建上下文（§7.3、§7.5） ─────────────
 
   /**
-   * 检查点 system → `<summary>` → firstKeptSeq 之后、compaction 之前的非 system 条目
-   * → compaction 之后的全部条目；error / aborted 的 assistant 一律剔除。
+   * 从最近的 session 或 compaction（取较新者）重建：
+   * session → 检查点 system → 之后的全部条目；
+   * compaction → 检查点 system → `<summary>` → firstKeptSeq 之后、compaction 之前的非 system 条目 → 之后的全部条目。
+   * error / aborted 的 assistant 一律剔除。
    */
   loadContext(): LoadedContext {
-    const compaction = this.latestCompaction()
-    const fromSeq = compaction ? Math.min(compaction.data.firstKeptSeq, compaction.seq) : 0
+    const [start] = this.query({ types: ["session", "compaction"], limit: 1 })
+    const compaction = start?.type === "compaction" ? start.data as CompactionData : undefined
+    const startSeq = start?.seq ?? 0
+    const fromSeq = compaction ? Math.min(compaction.firstKeptSeq, startSeq) : startSeq
     const rows = (this.db.prepare("SELECT * FROM entries WHERE seq >= ? ORDER BY seq ASC").all(fromSeq) as unknown as Row[]).map(toEntry)
 
     const messages: AgentMessage[] = []
@@ -226,23 +223,23 @@ export class Timeline {
       if (entry.type !== "system") entries.push(entry)
     }
 
-    if (!compaction) {
+    if (!start) {
       for (const entry of rows) push(entry)
       return { messages, usageStartIndex: 0, entries, previousSummary: undefined, missingCheckpoint: false }
     }
 
-    const kept = rows.filter((e) => e.seq < compaction.seq && e.type !== "system")
-    const after = rows.filter((e) => e.seq > compaction.seq)
-    const summary: AgentMessage = { role: "summary", summary: compaction.data.summary, timestamp: compaction.at }
-    // compaction 之后的第一条 system 必为全量检查点（缺失时启动恢复会补写）
+    const after = rows.filter((e) => e.seq > start.seq)
+    // 起点之后的第一条 system 必为全量检查点（缺失时启动恢复会补写）
     const checkpointIndex = after.findIndex((e) => e.type === "system")
     const checkpoint = checkpointIndex >= 0 ? after.splice(checkpointIndex, 1)[0] : undefined
     if (checkpoint) push(checkpoint)
-    messages.push(summary)
-    for (const entry of kept) push(entry)
+    if (compaction) {
+      messages.push({ role: "summary", summary: compaction.summary, timestamp: start.at })
+      for (const entry of rows) if (entry.seq < start.seq && entry.type !== "system") push(entry)
+    }
     const usageStartIndex = messages.length
     for (const entry of after) push(entry)
-    return { messages, usageStartIndex, entries, previousSummary: compaction.data.summary, missingCheckpoint: !checkpoint }
+    return { messages, usageStartIndex, entries, previousSummary: compaction?.summary, missingCheckpoint: !checkpoint }
   }
 }
 

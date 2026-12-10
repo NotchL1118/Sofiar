@@ -1,6 +1,6 @@
 import { Dialog, Select, Switch, optionsFrom } from "@sofia/panel/react"
 import { useEffect, useRef, useState } from "react"
-import { Activity, ArrowUpRight, Boxes, CalendarDays, Check, CircleAlert, Clock3, Cpu, Layers3, Pause, Play, Radio, RefreshCw, Square, Trash2 } from "lucide-react"
+import { Activity, ArrowUpRight, Boxes, CalendarDays, Check, CircleAlert, Clock3, Cpu, Layers3, MessageSquarePlus, Pause, Play, Radio, RefreshCw, Square, Trash2 } from "lucide-react"
 import { api } from "./api"
 import type { useAdmin } from "./useAdmin"
 import { eventIsError, eventSummary } from "./events"
@@ -12,6 +12,7 @@ type Admin = ReturnType<typeof useAdmin>
 const actions = {
   stop: { title: "停止当前运行", description: "将中止 Sofia 正在进行的本次思考或回复。", done: "已请求停止当前运行", icon: Square },
   compact: { title: "立即压缩", description: "将较早对话整理为摘要以释放上下文空间，原始记录仍会完整保留在时间线中。", done: "已提交压缩请求", icon: Layers3 },
+  session: { title: "开启新会话", description: "她将从全新的上下文开始，看不到之前的对话；记录仍完整保留在时间线中。", done: "已请求开启新会话", icon: MessageSquarePlus },
 } as const
 type Action = keyof typeof actions
 interface OverviewProps {

@@ -73,7 +73,7 @@ export function App() {
   useEffect(() => api?.onOpenSettings(() => openSettings()), [api, openSettings])
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
-      if (event.defaultPrevented || event.isComposing) return
+      if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return
       if ((event.metaKey || event.ctrlKey) && event.key === ",") {
         event.preventDefault()
         openSettings()
@@ -131,7 +131,7 @@ export function App() {
         <div className="chat-dock">
           {launcher && launcher.status !== "running" && <ServiceBanner launcher={launcher} openSettings={openSettings} reportError={desktop.reportError} />}
           <Composer uploads={uploads} connected={connected} active={status !== "idle"}
-            say={desktop.say} stop={desktop.stop} preview={preview} />
+            say={desktop.say} stop={desktop.stop} newSession={desktop.newSession} preview={preview} />
         </div>
       </main>
       {dragging && <div className="drop-overlay"><ImagePlus size={30} /><span>松开以添加图片</span></div>}

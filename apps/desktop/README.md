@@ -62,6 +62,8 @@ SOFIA_HOME=~/.sofia-dev SOFIA_DESKTOP_URL=ws://127.0.0.1:47999 pnpm --filter @so
 
 在底部悬浮输入框中按 Enter 发送，Shift + Enter 换行。回复期间可点击停止按钮。可通过选择、粘贴或拖入添加最多 4 张图片。最长边超过 1600px 时会按比例缩放并以质量 0.85 编码为 WebP，必要时回退 JPEG。点击缩略图可放大，Esc 关闭预览。
 
+点击「添加图片」旁的「开启新会话」可直接请求开始新会话。主窗口和桌宠快速回复都支持输入 `/` 查看命令提示。用 ↑ / ↓ 选择，Tab 或 Enter 补全，Esc 关闭提示。输入完整的 `/new` 后按 Enter 发送。新会话从全新的上下文开始，之前的对话仍可在时间线中查看。
+
 ## 设置
 
 按 ⌘,、点击聊天顶栏的齿轮或选择菜单栏的 **设置…** 进入设置。点击「返回聊天」或按 Esc 返回之前的对话。
@@ -70,7 +72,7 @@ SOFIA_HOME=~/.sofia-dev SOFIA_DESKTOP_URL=ws://127.0.0.1:47999 pnpm --filter @so
 | --- | --- |
 | 应用 | 「常规」显示服务模式、状态、PID、服务日志和数据目录，可启动、重启或停止托管服务。「外观」可设置界面主题，在「陪伴舞台」选择布局、场景和是否显示舞台，也可调整桌宠的尺寸、气泡停留时长和勿扰状态。 |
 | 配置 | 「供应商」「模型」「扩展」「密钥」「高级」共用一份草稿。桌面窗口通过本地启动器读取配置与密钥状态，服务停止时也可编辑和保存。服务运行时可选择「仅保存（重启生效）」或「保存并重启服务」。 |
-| 陪伴与数据 | 「运行概览」显示当前运行状态、扩展状态和实时事件，可选择「停止当前运行」或「立即压缩」。「时间线」提供「对话卡片视图」和「明细检查视图」，可搜索记录、按会话或类型筛选、加载更早记录及预览图片。 |
+| 陪伴与数据 | 「运行概览」显示当前运行状态、扩展状态和实时事件，可选择「停止当前运行」「立即压缩」或「开启新会话」，确认后执行。「时间线」提供「对话卡片视图」和「明细检查视图」，可搜索记录、按 Room 或类型筛选、加载更早记录及预览图片。卡片之间的横幅标记新会话的起点。 |
 
 「常规 → 后台服务」中的「服务日志」显示数据目录下 `daemon.log` 的最近 300 行，并跟随新日志。点击启动或重启、遇到配置或启动错误时会自动展开。显示「已锁定最新」时，新日志会自动滚入视野。向上滚动可暂停跟随，点击「滚到底部」可恢复。可拖动调整高度或复制当前内容。「清空视图」仅清除当前显示，日志文件会保留。托管服务在写出日志前退出时，这里也会显示启动错误。
 
@@ -113,8 +115,9 @@ SOFIA_HOME=~/.sofia-dev SOFIA_DESKTOP_URL=ws://127.0.0.1:47999 pnpm --filter @so
 | `presence` | `mode`、`posture`、`emotion`、`blush`、`dnd` | 更新桌面形象的当前状态 |
 | `touch` | `zone`、`kind`、`count` | 上报近期同一区域的点按或抚摸次数 |
 | `history` | `beforeSeq?`、`limit?` | 正整数游标只取严格早于该 seq 的消息。每页目标气泡数默认 40，可设为 1 到 100。同一 seq 的气泡整组返回，可能超过目标数 |
-| `say` | `text?`、`images?: { data, mimeType }[]`、`clientId?` | 图片 data 为纯 base64。服务接受前 8 张中的合法图片，每张受 `maxImageChars` 限制。有效内容生成 high 优先级的 Owner Signal，所有窗口收到确认 |
+| `say` | `text?`、`images?: { data, mimeType }[]`、`clientId?` | 纯文字去掉首尾空白后恰为 `/new` 时请求开启全局新会话，来源记为 `desktop /new`。其余有效内容生成 high 优先级的 Owner Signal，所有窗口收到确认。图片 data 为纯 base64。服务接受前 8 张中的合法图片，每张受 `maxImageChars` 限制 |
 | `stop` | 无 | 清空尚待发送的气泡并中止当前 Run。发送新的 `say` 会保留已排队的气泡 |
+| `new_session` | 无 | 聊天输入框的「开启新会话」按钮请求开启全局新会话，来源记为 `desktop button` |
 
 ### daemon 发给窗口
 
@@ -122,12 +125,13 @@ SOFIA_HOME=~/.sofia-dev SOFIA_DESKTOP_URL=ws://127.0.0.1:47999 pnpm --filter @so
 |---|---|---|
 | `history` | `items: { seq, id, role, text, images?, at, proactive?: true }[]`、`hasMore`、`reset` | 仅发给请求窗口。无游标时重置列表，带游标时向上补页并保持阅读位置。主动留言的每个气泡带 `proactive: true` |
 | `user_message` | `item`、`clientId?` | 广播 Owner 的消息。实时 item 的 seq 为 0，id 与 Signal 一致。发送窗口凭 clientId 确认已就地显示的气泡 |
+| `session` | `at` | 新会话开启后广播，聊天流显示「新会话」分割线。分割线之前的消息仍可翻阅。空会话中再次发送 `/new` 会跳过此次请求 |
 | `run_state` | `status`（`idle`、`thinking` 或 `speaking`）、`silenced?` | `thinking` 显示思考提示，`speaking` 显示「正在输入…」。桌面 Run 结束且已排队的气泡发完后回到 `idle`。成功消费 Owner 的消息且整轮没有发言时附带 `silenced`，静默提示约 5 秒 |
 | `reply_end` | `text`、`at`、`proactive?` | 每帧显示一个完整气泡。主动留言带 `proactive: true`。旧帧缺少时间戳时取窗口收到消息的时间 |
 | `cue` | `cue: { emotion?, blush?, posture?, gesture?, gaze?, distance? }` | 将同一个 Cue 中的各项变化一起交给形象 |
 | `error` | `message` | 显示行内错误提示。输入状态由 `run_state` 更新 |
 
-条目的 `role` 为 `"me"` 或 `"her"`，`at` 为 Unix 毫秒。`proactive` 仅出现在 `desktop_send` 发出的留言上。普通回复、旧版历史和 `user_message.item` 均可省略此字段。除握手、分页和单个请求错误外，实时消息广播给所有连接窗口。
+聊天消息的 `role` 为 `"me"` 或 `"her"`。历史页中的新会话分割线带 `role: "session"` 和 `text: "新会话"`，同样按 seq 排序和翻页。`at` 为 Unix 毫秒。`proactive` 仅出现在 `desktop_send` 发出的留言上。普通回复、旧版历史和 `user_message.item` 均可省略此字段。除握手、分页和单个请求错误外，实时消息广播给所有连接窗口。
 
 ### 回复与留言
 
@@ -159,7 +163,7 @@ SOFIA_HOME=~/.sofia-dev SOFIA_DESKTOP_URL=ws://127.0.0.1:47999 pnpm --filter @so
 | `GET /api/catalog` | `builtinProviders` 列出内置服务及模型的上下文窗口、最大输出和推理能力。`supportedApis` 和 `officialExtensions` 为 Provider 与扩展选择器提供选项。 |
 | `GET /api/config`、`PUT /api/config` | 读取或写入完整 SofiaConfig。校验失败返回 HTTP 400 和 `{ error }`。 |
 | `GET /api/secrets`、`PUT /api/secrets` | GET 返回 `{ providers: Record<id, { inFile, env? }>, keys: [{ name, inFile, inEnv }] }`。PUT 接受 `{ providers?, renameProvider?, set?, remove? }`，分别管理供应商 API Key 与扩展命名密钥。 |
-| `POST /api/stop`、`POST /api/compact`、`POST /api/restart` | 中止当前 Run、请求 Compaction、请求重启 Daemon。成功响应为 `{ ok: true }`。 |
+| `POST /api/stop`、`POST /api/compact`、`POST /api/session`、`POST /api/restart` | 中止当前 Run、请求 Compaction、请求开启新会话（来源为 `overview`）、请求重启 Daemon。成功响应为 `{ ok: true }`。 |
 | `GET /api/timeline` | 支持 `limit`、`room`、`runId`、`types`、`since`、`until` 和 `beforeSeq`。结果按 seq 升序。用已加载的最小 seq 作为排他游标读取更早条目。 |
 | `GET /api/timeline/<seq>/images/<index>` | 返回指定条目的图片二进制数据。图片块按出现顺序从 0 编号，空图片或无效图片仍占一个序号。条目或图片不存在、图片无效时返回 404。 |
 | `GET /api/timeline/meta` | `{ rooms, runs }`，runs 以 Run ID 为键，最多返回最近 500 个 Run，可含 Focus Room ID、开始及结束时间和状态。 |
