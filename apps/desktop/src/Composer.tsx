@@ -3,6 +3,7 @@ import { ArrowUp, ImagePlus, LoaderCircle, MessageSquarePlus, Square, X } from "
 import { useCommandHints } from "./commands"
 import { imageUrl, MAX_IMAGES, prepareImage } from "./images"
 import type { ChatImage } from "./protocol"
+import { ToolButton } from "./ToolButton"
 
 interface Attachment {
   id: string
@@ -91,12 +92,14 @@ export function Composer({ uploads, connected, active, say, stop, newSession, pr
           uploads.addFiles(Array.from(e.target.files ?? []))
           e.target.value = ""
         }} />
-        <button type="button" className="icon-button attach-button" title="添加图片" aria-label="添加图片" onClick={() => picker.current?.click()}><ImagePlus size={17} /></button>
-        <button type="button" className="icon-button" title={connected ? "开启新会话" : "连接后可开启新会话"} aria-label="开启新会话" disabled={!connected} onClick={newSession}><MessageSquarePlus size={17} /></button>
+        <div className="composer-tools">
+          <ToolButton className="icon-button" tip="添加图片" aria-label="添加图片" onClick={() => picker.current?.click()}><ImagePlus size={17} /></ToolButton>
+          <ToolButton className="icon-button" tip={connected ? "开启新会话" : "连接后可开启新会话"} aria-label="开启新会话" disabled={!connected} onClick={newSession}><MessageSquarePlus size={17} /></ToolButton>
+        </div>
         <span className="composer-hint">Enter 发送 · Shift + Enter 换行</span>
         {active
-          ? <button type="button" title="停止回复" aria-label="停止回复" className="send-button stop-button" onClick={stop} disabled={!connected}><Square size={13} fill="currentColor" /></button>
-          : <button className="send-button" type="submit" title={connected ? "发送消息" : "连接后可发送"} aria-label="发送消息" disabled={!canSend}><ArrowUp size={16} strokeWidth={2.2} /></button>}
+          ? <ToolButton tip="停止回复" aria-label="停止回复" className="send-button stop-button" onClick={stop} disabled={!connected}><Square size={13} fill="currentColor" /></ToolButton>
+          : <ToolButton className="send-button" type="submit" tip={connected ? "发送消息" : "连接后可发送"} aria-label="发送消息" disabled={!canSend}><ArrowUp size={16} strokeWidth={2.2} /></ToolButton>}
       </div>
     </form>
   </footer>

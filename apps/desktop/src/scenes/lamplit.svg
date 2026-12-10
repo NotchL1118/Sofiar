@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice">
+<defs>
+  <linearGradient id="wall" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#1f1a1d"/><stop offset=".6" stop-color="#2b2224"/><stop offset="1" stop-color="#2a2020"/>
+  </linearGradient>
+  <linearGradient id="floor" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2c211c"/><stop offset="1" stop-color="#1a1310"/></linearGradient>
+  <radialGradient id="lamp" cx=".5" cy=".5" r=".5">
+    <stop offset="0" stop-color="#ffc98a" stop-opacity=".55"/><stop offset=".35" stop-color="#e79a5f" stop-opacity=".2"/><stop offset="1" stop-color="#e79a5f" stop-opacity="0"/>
+  </radialGradient>
+  <linearGradient id="moonPatch" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#a9b6e6"/><stop offset="1" stop-color="#7c86bd"/></linearGradient>
+  <linearGradient id="beam" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#9fb0ff" stop-opacity=".22"/><stop offset="1" stop-color="#9fb0ff" stop-opacity="0"/></linearGradient>
+  <filter id="b6" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="6"/></filter>
+  <filter id="b14" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="14"/></filter>
+  <filter id="b40" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="40"/></filter>
+  <clipPath id="pane"><path d="M250 120 L 720 210 L 700 700 L 230 640Z"/></clipPath>
+</defs>
+<rect width="1600" height="1000" fill="url(#wall)"/>
+<g filter="url(#b40)" opacity=".8"><path d="M-40 -40 L 300 -40 L 900 760 L 560 820Z" fill="url(#beam)"/></g>
+<g filter="url(#b6)" opacity=".32">
+  <path d="M262 138 L 476 179 L 468 402 L 252 376Z" fill="url(#moonPatch)"/>
+  <path d="M500 184 L 708 224 L 700 440 L 492 406Z" fill="url(#moonPatch)"/>
+  <path d="M250 402 L 466 430 L 458 655 L 240 626Z" fill="url(#moonPatch)"/>
+  <path d="M490 433 L 698 462 L 688 690 L 482 660Z" fill="url(#moonPatch)"/>
+</g>
+<g clip-path="url(#pane)" filter="url(#b14)" fill="#141017" opacity=".55">
+  <ellipse cx="610" cy="250" rx="70" ry="22" transform="rotate(-35 610 250)"/>
+  <ellipse cx="660" cy="330" rx="80" ry="24" transform="rotate(20 660 330)"/>
+  <ellipse cx="560" cy="330" rx="62" ry="19" transform="rotate(-60 560 330)"/>
+  <ellipse cx="640" cy="440" rx="74" ry="22" transform="rotate(-15 640 440)"/>
+  <ellipse cx="700" cy="540" rx="90" ry="26" transform="rotate(35 700 540)"/>
+  <path d="M760 120 C 690 260 640 420 610 700" stroke="#141017" stroke-width="8" fill="none"/>
+</g>
+<rect y="792" width="1600" height="208" fill="url(#floor)"/>
+<rect y="780" width="1600" height="14" fill="#352a27"/>
+<circle cx="1000" cy="620" r="560" fill="url(#lamp)"/>
+<g opacity=".7">
+  <rect x="1060" y="300" width="460" height="10" rx="2" fill="#4a3628"/>
+  <rect x="1090" y="226" width="22" height="74" rx="2" fill="#6b4236"/><rect x="1116" y="238" width="18" height="62" rx="2" fill="#3f4a3c"/>
+  <rect x="1138" y="220" width="26" height="80" rx="2" fill="#7a5f45"/><rect x="1168" y="246" width="16" height="54" rx="2" fill="#4e4060"/>
+  <path d="M1360 300 C 1356 270 1376 258 1400 258 C 1424 258 1444 270 1440 300Z" fill="#6a4535"/>
+  <path d="M1400 262 C 1380 220 1350 205 1330 200 M1400 262 C 1410 214 1440 196 1462 190 M1400 262 C 1404 230 1398 210 1392 186" stroke="#3d4a36" stroke-width="7" stroke-linecap="round" fill="none"/>
+</g>
+<g fill="#ffd9a6"><circle cx="880" cy="520" r="2" opacity=".5"/><circle cx="1040" cy="460" r="1.5" opacity=".45"/><circle cx="960" cy="600" r="2.4" opacity=".35"/><circle cx="1120" cy="560" r="1.4" opacity=".4"/></g>
+</svg>

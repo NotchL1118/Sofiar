@@ -13,7 +13,7 @@ export const stageScenes = [
   { value: "sunlit", label: "暖阳书房" },
   { value: "dusk", label: "黄昏窗边" },
   { value: "night", label: "静谧夜空" },
-  { value: "minimal", label: "柔和纯色" },
+  { value: "minimal", label: "柔雾流光" },
 ] as const
 export type StageScene = typeof stageScenes[number]["value"]
 export const bubbleDurations = [5, 10, 20, 30, 0] as const

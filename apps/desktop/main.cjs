@@ -56,6 +56,7 @@ function readPreferences() {
     avatarId: typeof saved.avatarId === "string" ? saved.avatarId : builtIn.id,
     overlayScale: ["sm", "md", "lg"].includes(saved.overlayScale) ? saved.overlayScale : "md",
     shortcut: typeof saved.shortcut === "string" ? saved.shortcut : "CommandOrControl+Shift+S",
+    launchMode: ["stage", "overlay", "last"].includes(saved.launchMode) ? saved.launchMode : "stage",
     lastVisibleMode: saved.lastVisibleMode === "overlay" ? "overlay" : "stage",
   }
 }
@@ -64,7 +65,7 @@ const savedBounds = readObject(statePath)
 const desktopPresence = {
   mode: "stage", emotion: "neutral", posture: "idle", blush: false, dnd: prefs.dnd,
   avatarId: builtIn.id, modelUrl: builtIn.modelUrl,
-  closeToOverlay: prefs.closeToOverlay, overlayScale: prefs.overlayScale, shortcut: prefs.shortcut,
+  closeToOverlay: prefs.closeToOverlay, launchMode: prefs.launchMode, overlayScale: prefs.overlayScale, shortcut: prefs.shortcut,
   snappedEdge: null,
 }
 
@@ -156,7 +157,7 @@ function createWindow() {
   win.on("close", (event) => {
     if (isMac && !smoke && !isQuitting) {
       event.preventDefault()
-      void setPresenceMode(closedMode())
+      void setPresenceMode(closedMode(), { remember: false })
     } else if (!isMac && !smoke && !isQuitting) {
       event.preventDefault()
       quitApp()
@@ -232,7 +233,9 @@ function dragOverlay(payload) {
   if (prev !== desktopPresence.snappedEdge) publishPresence()
 }
 
-async function setPresenceMode(mode) {
+// remember: false for transitions the Owner did not choose (closing the main window),
+// so they do not decide which mode the "last" launch preference restores.
+async function setPresenceMode(mode, { remember = true } = {}) {
   if (!["stage", "overlay", "hidden"].includes(mode)) throw new TypeError("未知的形象模式")
   if (isQuitting) return
   const request = ++transition
@@ -249,7 +252,7 @@ async function setPresenceMode(mode) {
   }
   if (mode !== "stage" && desktopPresence.mode === "stage") saveBounds()
   drag = undefined
-  if (mode !== "hidden" && prefs.lastVisibleMode !== mode) savePreferences({ lastVisibleMode: mode })
+  if (remember && mode !== "hidden" && prefs.lastVisibleMode !== mode) savePreferences({ lastVisibleMode: mode })
   desktopPresence.mode = mode
   if (mode !== "overlay" && overlayWin) { setOverlayHit(false); overlayWin.hide() }
   if (mode === "stage") {
@@ -322,6 +325,9 @@ async function updateAvatarState(patch) {
         break
       case "emotion": case "posture":
         if (typeof value !== "string" || !value || value.length > 64) throw new TypeError("无效的形象状态")
+        break
+      case "launchMode":
+        if (!["stage", "overlay", "last"].includes(value)) throw new TypeError("无效的启动模式")
         break
       case "overlayScale":
         if (!["sm", "md", "lg"].includes(value)) throw new TypeError("无效的形象尺寸")
@@ -455,7 +461,7 @@ function beforeQuit(event) {
   event.preventDefault()
   if (isQuitting) return
   if (isMac && !smoke && !allowQuit && tray) {
-    void setPresenceMode(closedMode())
+    void setPresenceMode(closedMode(), { remember: false })
     return
   }
   isQuitting = true
@@ -506,7 +512,7 @@ app.whenReady().then(async () => {
     updateTray(state)
     sendWindows("launcher:state", state)
   })
-  if (!smoke) desktopPresence.mode = prefs.lastVisibleMode
+  if (!smoke) desktopPresence.mode = prefs.launchMode === "last" ? prefs.lastVisibleMode : prefs.launchMode
   await createWindow()
   if (isQuitting) return
   if (!smoke) {

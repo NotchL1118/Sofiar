@@ -1,19 +1,12 @@
-import { useId, type ComponentPropsWithRef, type RefObject } from "react"
+import type { RefObject } from "react"
 import * as Popover from "@radix-ui/react-popover"
 import { SegmentedControl } from "@sofia/panel/react"
-import { Check, History, Palette, PanelsTopLeft, Settings, UserRound } from "lucide-react"
+import { Check, History, Palette, PictureInPicture2, Settings, UserRound } from "lucide-react"
 import avatarIcon from "../assets/icon.png"
 import { stageLayouts, stageScenes, type useStageLayout } from "./preferences"
+import { ToolButton } from "./ToolButton"
 
 type StagePreferences = ReturnType<typeof useStageLayout>
-
-function ToolButton({ tip, disabled, children, ...props }: ComponentPropsWithRef<"button"> & { tip: string }) {
-  const id = useId()
-  return <span className="tool-tip" tabIndex={disabled ? 0 : undefined} aria-describedby={disabled ? id : undefined}>
-    <button type="button" {...props} disabled={disabled} aria-describedby={id}>{children}</button>
-    <span className="tool-tip-text" role="tooltip" id={id}>{tip}</span>
-  </span>
-}
 
 function StageAppearance({ layout }: { layout: StagePreferences }) {
   return <Popover.Root>
@@ -55,14 +48,18 @@ export function WindowBar({ layout, statusText, devHome, historyOpen, historyBut
   return <header className="window-bar">
     {collapsed && <div className="avatar-chip"><img src={avatarIcon} alt="" /><strong>Sofia</strong><span className="stage-status" role="status">{statusText}</span></div>}
     {devHome && <span className="dev-badge" title={`当前使用独立数据目录：${devHome}`}>DEV</span>}
-    {!collapsed && layout.stageLayout === "theater" &&
-      <button type="button" className="history-toggle" ref={historyButton} aria-controls="chat-pane" aria-expanded={historyOpen}
-        onClick={toggleHistory}><History size={15} />对话记录</button>}
-    <ToolButton className="stage-toggle" tip={stageTip} aria-pressed={!collapsed} aria-controls="stage"
-      disabled={narrow} onClick={layout.toggle}><UserRound size={15} />舞台<i className="stage-knob" /></ToolButton>
     <div className="window-tools">
-      <StageAppearance layout={layout} />
-      {openOverlay && <ToolButton className="icon-button" tip="桌宠模式" aria-label="桌宠模式" onClick={openOverlay}><PanelsTopLeft /></ToolButton>}
+      <span className="window-tools-peek" aria-hidden="true"><i /><i /></span>
+      <div className="window-tools-more">
+        {!collapsed && layout.stageLayout === "theater" &&
+          <button type="button" className="history-toggle" ref={historyButton} aria-controls="chat-pane" aria-expanded={historyOpen}
+            onClick={toggleHistory}><History size={15} />对话记录</button>}
+        <ToolButton className="stage-toggle" tip={stageTip} aria-pressed={!collapsed} aria-controls="stage"
+          disabled={narrow} onClick={layout.toggle}><UserRound size={15} />舞台<i className="stage-knob" /></ToolButton>
+        {openOverlay && <ToolButton className="overlay-toggle" tip="收起主窗口，切换为桌宠模式" aria-label="桌宠模式"
+          onClick={openOverlay}><PictureInPicture2 /><span>桌宠</span></ToolButton>}
+        <StageAppearance layout={layout} />
+      </div>
       <ToolButton ref={settingsButton} className="icon-button settings-trigger" tip="设置 (⌘,)" aria-label="打开设置"
         onClick={() => openSettings()}><Settings /></ToolButton>
     </div>

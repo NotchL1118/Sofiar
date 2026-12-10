@@ -16,7 +16,7 @@ vi.mock("../src/preferences", () => ({
 const presence: DesktopPresence = {
   mode: "overlay", emotion: "neutral", posture: "idle", blush: false,
   dnd: false, avatarId: "builtin", modelUrl: "sofia-asset://builtin/model.vrm", overlayScale: "md",
-  closeToOverlay: true, shortcut: "", snappedEdge: null,
+  closeToOverlay: true, launchMode: "stage", shortcut: "", snappedEdge: null,
 }
 const messages = [
   { id: "first", role: "her", text: "刚发来的留言" },

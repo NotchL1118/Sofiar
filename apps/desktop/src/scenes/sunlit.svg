@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice">
+<defs>
+  <linearGradient id="wall" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#e2cdae"/><stop offset=".55" stop-color="#e8d5ba"/><stop offset="1" stop-color="#dcc3a3"/>
+  </linearGradient>
+  <linearGradient id="floor" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#cfae8a"/><stop offset="1" stop-color="#b89170"/>
+  </linearGradient>
+  <radialGradient id="sun" cx=".18" cy=".12" r=".75">
+    <stop offset="0" stop-color="#fff8e4" stop-opacity=".95"/><stop offset=".45" stop-color="#fff1d2" stop-opacity=".35"/><stop offset="1" stop-color="#fff1d2" stop-opacity="0"/>
+  </radialGradient>
+  <linearGradient id="beam" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0" stop-color="#fff6d8" stop-opacity=".6"/><stop offset="1" stop-color="#fff6d8" stop-opacity="0"/>
+  </linearGradient>
+  <linearGradient id="patch" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0" stop-color="#fff9e6"/><stop offset="1" stop-color="#ffe9bf"/>
+  </linearGradient>
+  <filter id="b6" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="6"/></filter>
+  <filter id="b14" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="14"/></filter>
+  <filter id="b40" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="40"/></filter>
+  <clipPath id="pane">
+    <path d="M250 120 L 720 210 L 700 700 L 230 640Z"/>
+  </clipPath>
+  <linearGradient id="shade" x1="0" y1="0" x2="1" y2="0">
+    <stop offset=".35" stop-color="#9c7752" stop-opacity="0"/><stop offset="1" stop-color="#9c7752" stop-opacity=".22"/>
+  </linearGradient>
+</defs>
+<rect width="1600" height="1000" fill="url(#wall)"/>
+<rect width="1600" height="1000" fill="url(#sun)"/>
+<rect width="1600" height="1000" fill="url(#shade)"/>
+<!-- window light thrown on the wall: four panes, mullions as gaps -->
+<g filter="url(#b6)" opacity=".95">
+  <path d="M262 138 L 476 179 L 468 402 L 252 376Z" fill="url(#patch)"/>
+  <path d="M500 184 L 708 224 L 700 440 L 492 406Z" fill="url(#patch)"/>
+  <path d="M250 402 L 466 430 L 458 655 L 240 626Z" fill="url(#patch)"/>
+  <path d="M490 433 L 698 462 L 688 690 L 482 660Z" fill="url(#patch)"/>
+</g>
+<!-- leaf shadows falling across the patch -->
+<g clip-path="url(#pane)" filter="url(#b14)" fill="#9c7a55" opacity=".38">
+  <ellipse cx="610" cy="250" rx="70" ry="22" transform="rotate(-35 610 250)"/>
+  <ellipse cx="660" cy="330" rx="80" ry="24" transform="rotate(20 660 330)"/>
+  <ellipse cx="560" cy="330" rx="62" ry="19" transform="rotate(-60 560 330)"/>
+  <ellipse cx="640" cy="440" rx="74" ry="22" transform="rotate(-15 640 440)"/>
+  <ellipse cx="700" cy="540" rx="90" ry="26" transform="rotate(35 700 540)"/>
+  <ellipse cx="590" cy="560" rx="60" ry="18" transform="rotate(-50 590 560)"/>
+  <path d="M760 120 C 690 260 640 420 610 700" stroke="#a98a66" stroke-width="8" fill="none"/>
+</g>
+<!-- light shafts -->
+<g filter="url(#b40)" opacity=".7">
+  <path d="M-40 -40 L 300 -40 L 900 760 L 560 820Z" fill="url(#beam)"/>
+  <path d="M220 -60 L 380 -60 L 1100 700 L 940 760Z" fill="url(#beam)" opacity=".6"/>
+</g>
+<!-- floor and skirting -->
+<rect y="792" width="1600" height="208" fill="url(#floor)"/>
+<rect y="780" width="1600" height="14" fill="#e3cfb3"/>
+<rect y="792" width="1600" height="3" fill="#a5825f" opacity=".35"/>
+<g opacity=".35"><path d="M0 860 H1600 M0 935 H1600" stroke="#a07b58" stroke-width="1.2"/></g>
+<!-- sunlight landing on the floor -->
+<g filter="url(#b14)" opacity=".55">
+  <path d="M360 800 L 820 800 L 1040 1000 L 420 1000Z" fill="#ffe9c0"/>
+</g>
+<!-- a shelf on the right wall, mostly behind the chat glass -->
+<g opacity=".55">
+  <rect x="1060" y="300" width="460" height="10" rx="2" fill="#b38d68"/>
+  <rect x="1090" y="226" width="22" height="74" rx="2" fill="#c99b7a"/><rect x="1116" y="238" width="18" height="62" rx="2" fill="#93a48a"/>
+  <rect x="1138" y="220" width="26" height="80" rx="2" fill="#d8b98f"/><rect x="1168" y="246" width="16" height="54" rx="2" fill="#a88fae"/>
+  <path d="M1360 300 C 1356 270 1376 258 1400 258 C 1424 258 1444 270 1440 300Z" fill="#cf9f7f"/>
+  <path d="M1400 262 C 1380 220 1350 205 1330 200 M1400 262 C 1410 214 1440 196 1462 190 M1400 262 C 1404 230 1398 210 1392 186" stroke="#8a9e78" stroke-width="7" stroke-linecap="round" fill="none"/>
+</g>
+<!-- floating dust -->
+<g fill="#fffbea">
+  <circle cx="420" cy="300" r="2.4" opacity=".7"/><circle cx="520" cy="420" r="1.6" opacity=".6"/><circle cx="610" cy="360" r="3" opacity=".45"/>
+  <circle cx="360" cy="480" r="1.8" opacity=".6"/><circle cx="700" cy="520" r="2.2" opacity=".5"/><circle cx="480" cy="560" r="1.4" opacity=".6"/>
+  <circle cx="300" cy="240" r="1.5" opacity=".5"/><circle cx="780" cy="430" r="1.6" opacity=".45"/>
+</g>
+</svg>

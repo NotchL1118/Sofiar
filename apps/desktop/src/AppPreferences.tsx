@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
-import { ChevronRight, FolderOpen, Terminal, Upload } from "lucide-react"
+import { ChevronRight, FolderOpen, Play, RotateCw, Square, Terminal, Upload } from "lucide-react"
 import { SegmentedControl, Select, Switch } from "@sofia/panel/react"
 import { bubbleDurations, parseOverlayBubbleSeconds, stageLayouts, stageScenes, useOverlayBubbleSeconds, type useStageLayout, type useTheme } from "./preferences"
 import type { AvatarChoice, AvatarPatch, DesktopPresence, Launcher } from "./useLauncher"
@@ -39,42 +39,48 @@ function AvatarPreferences({ launcher, presence, notify }: {
       setImporting(false)
     }
   }
-  return <section><h2>形象与桌宠</h2><div className="panel">
-    <div className="preference-row"><span>形象模型</span>
-      <div className="avatar-choices">
-        <Select label="形象模型" value={presence.avatarId} options={avatars.map(({ id, label }) => ({ value: id, label }))}
-          onChange={avatarId => update({ avatarId })} />
-        <button className="btn" disabled={importing} onClick={importModel}><Upload size={14} />导入 VRM…</button>
+  return <>
+    <section><h2>形象模型</h2><div className="panel">
+      <div className="preference-row"><span>形象模型</span>
+        <div className="avatar-choices">
+          <Select label="形象模型" value={presence.avatarId} options={avatars.map(({ id, label }) => ({ value: id, label }))}
+            onChange={avatarId => update({ avatarId })} />
+          <button className="btn" disabled={importing} onClick={importModel}><Upload size={14} />导入 VRM…</button>
+        </div>
+        <p className="avatar-credit">内置形象基于 VRoid Studio AvatarSample_A（© pixiv Inc.），15 个骨骼动作采用 CC0 1.0。</p>
       </div>
-      <p className="avatar-credit">内置形象基于 VRoid Studio AvatarSample_A（© pixiv Inc.），15 个骨骼动作采用 CC0 1.0。</p>
-    </div>
-    <div className="preference-row"><span>关闭主窗口时切换为桌宠模式</span>
-      <Switch label="关闭主窗口时切换为桌宠模式" checked={presence.closeToOverlay} onChange={closeToOverlay => update({ closeToOverlay })} />
-    </div>
-    <div className="preference-row"><span>桌宠尺寸</span>
-      <SegmentedControl label="桌宠尺寸" value={presence.overlayScale} onChange={overlayScale => update({ overlayScale })}
-        options={[{ value: "sm", label: "小" }, { value: "md", label: "标准" }, { value: "lg", label: "大" }]} />
-    </div>
-    <div className="preference-row"><span>气泡停留时长</span>
-      <SegmentedControl label="气泡停留时长" value={String(overlayBubbleSeconds)}
-        options={bubbleDurations.map(seconds => ({ value: String(seconds), label: seconds ? `${seconds} 秒` : "常驻" }))}
-        onChange={value => setOverlayBubbleSeconds(parseOverlayBubbleSeconds(value))} />
-    </div>
-    <div className="preference-row"><div><strong>专注勿扰</strong><p>暂停桌宠气泡与触碰唤醒</p></div>
-      <Switch label="专注勿扰" checked={presence.dnd} onChange={dnd => update({ dnd })} />
-    </div>
-    <div className="preference-row"><span>全局唤起快捷键</span>
-      <SegmentedControl label="全局唤起快捷键" value={presence.shortcut} onChange={shortcut => update({ shortcut })}
-        options={[{ value: "CommandOrControl+Shift+S", label: "⌘⇧S" }, { value: "Alt+Space", label: "⌥Space" }, { value: "", label: "关闭" }]} />
-    </div>
-    <div className="preference-row avatar-actions">
-      <button className="btn" onClick={() => launcher.resetOverlayPosition().catch(report)}>重置桌宠位置</button>
-      <button className="btn btn-primary" onClick={() => launcher.setPresenceMode("overlay").catch(report)}>立即切换至桌宠模式</button>
-    </div>
-  </div></section>
+    </div></section>
+    <section><h2>桌宠</h2><div className="panel">
+      <div className="preference-row"><span>桌宠尺寸</span>
+        <SegmentedControl label="桌宠尺寸" value={presence.overlayScale} onChange={overlayScale => update({ overlayScale })}
+          options={[{ value: "sm", label: "小" }, { value: "md", label: "标准" }, { value: "lg", label: "大" }]} />
+      </div>
+      <div className="preference-row"><span>气泡停留时长</span>
+        <SegmentedControl label="气泡停留时长" value={String(overlayBubbleSeconds)}
+          options={bubbleDurations.map(seconds => ({ value: String(seconds), label: seconds ? `${seconds} 秒` : "常驻" }))}
+          onChange={value => setOverlayBubbleSeconds(parseOverlayBubbleSeconds(value))} />
+      </div>
+      <div className="preference-row"><div><strong>专注勿扰</strong><p>暂停桌宠气泡与触碰唤醒</p></div>
+        <Switch label="专注勿扰" checked={presence.dnd} onChange={dnd => update({ dnd })} />
+      </div>
+      <div className="preference-row avatar-actions">
+        <button className="btn" onClick={() => launcher.resetOverlayPosition().catch(report)}>重置桌宠位置</button>
+        <button className="btn btn-primary" onClick={() => launcher.setPresenceMode("overlay").catch(report)}>立即切换至桌宠模式</button>
+      </div>
+    </div></section>
+  </>
 }
 
-export function Appearance({ theme, layout, launcher, presence, notify }: AppearanceProps) {
+export function Avatar({ launcher, presence, notify }: Pick<AppearanceProps, "launcher" | "presence" | "notify">) {
+  return <div className="app-preferences">
+    <h1>形象</h1>
+    {launcher && presence
+      ? <AvatarPreferences launcher={launcher} presence={presence} notify={notify} />
+      : <p className="muted">请在 Sofia 桌面应用中设置形象与桌宠。</p>}
+  </div>
+}
+
+export function Appearance({ theme, layout }: Pick<AppearanceProps, "theme" | "layout">) {
   return <div className="app-preferences">
     <h1>外观</h1>
     <section><h2>界面</h2><div className="panel preference-row">
@@ -94,7 +100,6 @@ export function Appearance({ theme, layout, launcher, presence, notify }: Appear
         <Switch label="显示舞台" checked={!layout.collapsed} onChange={layout.toggle} />
       </fieldset>
     </div></section>
-    {launcher && presence && <AvatarPreferences launcher={launcher} presence={presence} notify={notify} />}
   </div>
 }
 
@@ -145,9 +150,10 @@ function ServiceTerminal({ open, visible, toggle, onLogs, notify }: {
   </div>
 }
 
-export function General({ visible, launcher, goModels, notify }: {
+export function General({ visible, launcher, presence, goModels, notify }: {
   visible: boolean
   launcher: Launcher | null
+  presence: DesktopPresence | null
   goModels: () => void
   notify: (message: string, error?: boolean) => void
 }) {
@@ -157,6 +163,9 @@ export function General({ visible, launcher, goModels, notify }: {
   if (!launcher) return <div className="app-preferences"><h1>常规</h1><p className="muted">请在 Sofia 桌面应用中管理后台服务和启动偏好。</p></div>
   const { status, configError, error, hasModel } = launcher
   const report = (err: Error) => notify(err.message, true)
+  const update = (patch: AvatarPatch) => launcher.updateAvatarState(patch).catch(report)
+  const managed = launcher.mode === "managed"
+  const tone = status === "running" ? "green" : status === "error" ? "red" : status === "stopped" ? "" : "amber"
   function startOrRestart(action: () => Promise<void>) {
     setTerminalOpen(true)
     void action().catch(report)
@@ -164,25 +173,45 @@ export function General({ visible, launcher, goModels, notify }: {
   return <div className="app-preferences">
     <h1>常规</h1>
     <section><h2>后台服务</h2><div className="panel">
-      <div className="preference-row"><div>{launcher.mode === "managed"
-        ? <><strong>应用托管</strong><p>由当前应用管理启停，退出应用时会一并停止</p></>
-        : <><strong>外部服务</strong><p>已连接到外部启动的服务，退出应用不会停止它</p></>}
-        {status === "running" && launcher.pid && <p>PID {launcher.pid}</p>}
-      </div><span className="badge"><i className={`dot ${status === "running" ? "green" : status === "error" ? "red" : ""}`} />{statusNames[status]}</span></div>
+      <div className="preference-row service-status">
+        <span className={`service-light ${tone}`} aria-hidden="true" />
+        <div className="service-info">
+          <div className="service-title"><strong>{statusNames[status]}</strong>
+            <span className="service-mode">{managed ? "应用托管" : "外部服务"}</span></div>
+          <p>{managed ? "由当前应用管理启停，退出应用时会一并停止" : "已连接到外部启动的服务，退出应用不会停止它"}
+            {status === "running" && launcher.pid && <> · PID <code>{launcher.pid}</code></>}</p>
+        </div>
+        <div className="service-controls">
+          {(status === "stopped" || status === "error") && <>
+            {!hasModel && <button className="inline-action" onClick={goModels}>前往配置主对话模型</button>}
+            <button className="btn btn-primary" disabled={!hasModel} onClick={() => startOrRestart(launcher.startDaemon)}><Play size={13} />启动服务</button>
+          </>}
+          {status === "running" && <>
+            {managed && <button className="ghost-action" onClick={() => launcher.stopDaemon().catch(report)}><Square size={12} />停止</button>}
+            <button className="ghost-action" onClick={() => startOrRestart(launcher.restartDaemon)}><RotateCw size={13} />重启</button>
+          </>}
+        </div>
+      </div>
       {(configError || error) && <p className="service-error" role="alert">{configError || error}</p>}
-      {(status === "stopped" || status === "error") && <div className="preference-row service-actions">
-        {!hasModel && <button className="inline-action" onClick={goModels}>前往配置主对话模型</button>}
-        <button className="btn" disabled={!hasModel} onClick={() => startOrRestart(launcher.startDaemon)}>启动服务</button>
-      </div>}
-      {status === "running" && <div className="preference-row service-actions">
-        {launcher.mode === "managed" && <button className="btn" onClick={() => launcher.stopDaemon().catch(report)}>停止服务</button>}
-        <button className="btn" onClick={() => startOrRestart(launcher.restartDaemon)}>重启服务</button>
-      </div>}
       <ServiceTerminal open={terminalOpen} visible={visible} toggle={() => setTerminalOpen(!terminalOpen)} onLogs={launcher.onLogs} notify={notify} />
     </div></section>
-    <section><h2>启动偏好</h2><div className="panel preference-row">
-      <span>打开应用时自动启动后台服务</span>
-      <Switch label="打开应用时自动启动后台服务" checked={launcher.autoStart} onChange={checked => launcher.setAutoStart(checked).catch(report)} />
+    <section><h2>启动与窗口</h2><div className="panel">
+      <div className="preference-row"><span>打开应用时自动启动后台服务</span>
+        <Switch label="打开应用时自动启动后台服务" checked={launcher.autoStart} onChange={checked => launcher.setAutoStart(checked).catch(report)} />
+      </div>
+      {presence && <>
+        <div className="preference-row"><span>启动时显示</span>
+          <SegmentedControl label="启动时显示" value={presence.launchMode} onChange={launchMode => update({ launchMode })}
+            options={[{ value: "stage", label: "主窗口" }, { value: "overlay", label: "桌宠" }, { value: "last", label: "上次的模式" }]} />
+        </div>
+        <div className="preference-row"><span>关闭主窗口时切换为桌宠模式</span>
+          <Switch label="关闭主窗口时切换为桌宠模式" checked={presence.closeToOverlay} onChange={closeToOverlay => update({ closeToOverlay })} />
+        </div>
+        <div className="preference-row"><span>全局唤起快捷键</span>
+          <SegmentedControl label="全局唤起快捷键" value={presence.shortcut} onChange={shortcut => update({ shortcut })}
+            options={[{ value: "CommandOrControl+Shift+S", label: "⌘⇧S" }, { value: "Alt+Space", label: "⌥Space" }, { value: "", label: "关闭" }]} />
+        </div>
+      </>}
     </div></section>
     <section><h2>数据目录</h2><div className="panel">
       <div className="preference-row"><div><strong>数据存储位置</strong><p>存放对话记录、记忆与配置文件（SOFIA_HOME）</p><p><code>{launcher.home}</code></p></div>

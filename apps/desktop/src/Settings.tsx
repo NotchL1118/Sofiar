@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
-import { ArrowLeft, Blocks, Braces, Check, CircleAlert, Cpu, History, KeyRound, LayoutDashboard, Palette, Plug, Power, Settings2, X } from "lucide-react"
+import { ArrowLeft, Blocks, Braces, Check, CircleAlert, Cpu, History, KeyRound, LayoutDashboard, Palette, Plug, Power, Settings2, UserRound, X } from "lucide-react"
 import { DynamicIcon, dynamicIconImports, type IconName } from "lucide-react/dynamic"
-import { Appearance, General, type AppearanceProps } from "./AppPreferences"
+import { Appearance, Avatar, General, type AppearanceProps } from "./AppPreferences"
 import ConfigCenter, { ConfigHeader, type ConfigPage } from "./config/ConfigCenter"
 import { useConfigEditor } from "./config/useConfigEditor"
 import { Overview } from "./Overview"
@@ -12,6 +12,7 @@ import { useAdmin } from "./useAdmin"
 const application = [
   { id: "general", label: "常规", icon: <Settings2 size={16} /> },
   { id: "appearance", label: "外观", icon: <Palette size={16} /> },
+  { id: "avatar", label: "形象", icon: <UserRound size={16} /> },
 ] as const
 const configuration = [
   { id: "providers", label: "供应商", icon: <Plug size={16} /> },
@@ -108,9 +109,10 @@ export function Settings({ page, onNavigate, active, close, launcher, presence, 
       {configPage && <ConfigHeader page={configPage} editor={editor} running={configRunning} />}
       <div className="settings-scroll" ref={scroll}><div className="settings-content">
         <div hidden={page !== "general"}>
-          {presence?.mode === "stage" && <General visible={active && page === "general"} launcher={launcher} goModels={goModels} notify={notify} />}
+          {presence?.mode === "stage" && <General visible={active && page === "general"} launcher={launcher} presence={presence} goModels={goModels} notify={notify} />}
         </div>
-        {page === "appearance" && <Appearance theme={theme} layout={layout} launcher={launcher} presence={presence} notify={notify} />}
+        {page === "appearance" && <Appearance theme={theme} layout={layout} />}
+        {page === "avatar" && <Avatar launcher={launcher} presence={presence} notify={notify} />}
         <div hidden={!configPage}>
           <ConfigCenter page={configPage} onNavigate={onNavigate} editor={editor} running={configRunning} notify={notify} />
         </div>

@@ -15,12 +15,13 @@ export interface DesktopPresence extends AvatarPresence {
   modelUrl: string
   overlayScale: "sm" | "md" | "lg"
   closeToOverlay: boolean
+  launchMode: "stage" | "overlay" | "last"
   shortcut: string
   snappedEdge: "left" | "right" | "bottom" | null
 }
 
 export type AvatarPatch = Partial<Pick<DesktopPresence,
-  "emotion" | "blush" | "posture" | "dnd" | "avatarId" | "overlayScale" | "closeToOverlay" | "shortcut">>
+  "emotion" | "blush" | "posture" | "dnd" | "avatarId" | "overlayScale" | "closeToOverlay" | "launchMode" | "shortcut">>
 
 export interface OverlayDrag {
   phase: "start" | "move" | "end"
@@ -81,7 +82,7 @@ export type Launcher = LauncherState & SofiaLauncherAPI
 const browserPresence: DesktopPresence = {
   mode: "stage", emotion: "neutral", posture: "idle", blush: false, dnd: false,
   avatarId: "builtin", modelUrl: "./assets/avatar/model.vrm", overlayScale: "md",
-  closeToOverlay: true, shortcut: "", snappedEdge: null,
+  closeToOverlay: true, launchMode: "stage", shortcut: "", snappedEdge: null,
 }
 
 export function usePresence(): DesktopPresence | null {

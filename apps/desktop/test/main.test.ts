@@ -291,7 +291,7 @@ it("uses the close preference, keeps the last visible mode on hide and shares av
   expect(win.webContents.send.mock.lastCall).toEqual(windows[1]!.webContents.send.mock.lastCall)
   const persisted = () => JSON.parse(readFileSync(join(home, "preferences.json"), "utf8"))
   expect(persisted()).toEqual({ autoStart: true, closeToOverlay: false, dnd: true, lastVisibleMode: "overlay",
-    avatarId: "builtin", shortcut: "CommandOrControl+Shift+S", overlayScale: "md" })
+    launchMode: "stage", avatarId: "builtin", shortcut: "CommandOrControl+Shift+S", overlayScale: "md" })
   await invoke("set-auto-start", false)
   expect(persisted().dnd).toBe(true)
   expect(() => handlers.get("launcher:get-presence")!({ senderFrame: {} })).toThrow("Launcher unavailable")
@@ -334,13 +334,36 @@ it("clamps drag to the working display, persists snapped bounds, scales and rese
 })
 
 it("restores saved Overlay and main bounds, ignoring an unavailable display", async () => {
-  const { win, windows, invoke } = await launch(true, { lastVisibleMode: "overlay", overlayScale: "sm" }, {
+  const { win, windows, invoke } = await launch(true, { launchMode: "last", lastVisibleMode: "overlay", overlayScale: "sm" }, {
     x: -5000, y: -3950, width: 940, height: 700,
     overlay: { x: 8750, y: -5000, width: 260, height: 370, snappedEdge: "right" },
   })
   expect(win.getNormalBounds()).toEqual({ x: 0, y: 24, width: 940, height: 700 })
   expect(windows[1]!.getBounds()).toEqual({ x: 1020, y: 24, width: 260, height: 420 })
   expect(invoke("get-presence")).toMatchObject({ mode: "overlay", snappedEdge: "right" })
+})
+
+it("opens the launch mode the Owner chose, and closing to Overlay does not count as a choice", async () => {
+  const persisted = (home: string) => JSON.parse(readFileSync(join(home, "preferences.json"), "utf8"))
+  const first = await launch(true, { lastVisibleMode: "overlay" })
+  expect(first.invoke("get-presence")).toMatchObject({ mode: "stage", launchMode: "stage" })
+  emitCancelable(first.win, "close")
+  await setImmediate()
+  expect(first.invoke("get-presence")).toMatchObject({ mode: "overlay" })
+  expect(persisted(first.home).lastVisibleMode).toBe("overlay")
+  await first.invoke("set-presence-mode", "stage")
+  emitCancelable(first.win, "close")
+  await setImmediate()
+  expect(persisted(first.home).lastVisibleMode).toBe("stage")
+  await first.invoke("update-avatar-state", { launchMode: "overlay" })
+  expect(persisted(first.home).launchMode).toBe("overlay")
+  await expect(first.invoke("update-avatar-state", { launchMode: "tray" })).rejects.toThrow("无效的启动模式")
+})
+
+it("starts as the Overlay when the launch mode says so, whatever was shown last", async () => {
+  const { invoke, windows } = await launch(true, { launchMode: "overlay", lastVisibleMode: "stage" })
+  expect(invoke("get-presence")).toMatchObject({ mode: "overlay" })
+  expect(windows[1]!.showInactive).toHaveBeenCalled()
 })
 
 it("routes the global shortcut by mode and retains a working registration on conflicts", async () => {
