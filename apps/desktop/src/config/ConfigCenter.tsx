@@ -3,7 +3,7 @@ import ExtensionsPage from "./ExtensionsPage"
 import Kernel from "./Kernel"
 import Models from "./Models"
 import Providers from "./Providers"
-import Secrets from "./Secrets"
+import Secrets, { type SecretActions } from "./Secrets"
 import { Section } from "./Fields"
 import type { ConfigEditor } from "./useConfigEditor"
 import "./config.css"
@@ -47,16 +47,20 @@ export default function ConfigCenter({ page, onNavigate, editor, running, notify
 }) {
   const { draft, catalog, info, secrets, setSecrets, refreshSecrets, writeSecrets, change, invalidFields, revision, reportInvalid } = editor
   const goProviders = () => onNavigate("providers")
-  const secretActions = { refreshSecrets, writeSecrets, notify }
+  const secretActions: SecretActions = {
+    refreshSecrets, writeSecrets, notify,
+    onStored: key => setSecrets(current => ({ ...current, keys: [...current.keys.filter(item => item.name !== key.name), key] })),
+  }
   if (editor.loadError) return <div className="panel cfg-inset" role="alert"><p>{editor.loadError}</p><button className="btn" onClick={editor.retry}>重新加载</button></div>
   if (!editor.base || !catalog) return <div className="panel empty-state">正在读取配置…</div>
   return <div className="cfg-page">
     {editor.extensionError && <div className="error-box" role="alert">读取扩展信息失败 · {editor.extensionError} <button className="btn" onClick={editor.retry}>重试</button></div>}
     <fieldset className="cfg-content" disabled={!!editor.busy}>
-      {draft && <div hidden={page !== "extensions"}><ExtensionsPage key={revision} config={draft} onChange={change} catalog={catalog} info={info} running={running} providerSecrets={secrets.providers} goProviders={goProviders} reportInvalid={reportInvalid} /></div>}
+      {draft && <div hidden={page !== "extensions"}><ExtensionsPage key={revision} config={draft} onChange={change} catalog={catalog} info={info} running={running}
+        providerSecrets={secrets.providers} secretKeys={secrets.keys} secretActions={secretActions} goProviders={goProviders} reportInvalid={reportInvalid} /></div>}
       {draft && page === "providers" && <Providers config={draft} onChange={change} catalog={catalog} info={info} providerSecrets={secrets.providers} {...secretActions} />}
       {draft && page === "models" && <Models config={draft} onChange={change} catalog={catalog} info={info} providerSecrets={secrets.providers} goProviders={goProviders} />}
-      {page === "secrets" && <Secrets keys={secrets.keys} onKeys={keys => setSecrets(current => ({ ...current, keys }))} {...secretActions} />}
+      {page === "secrets" && <Secrets keys={secrets.keys} {...secretActions} />}
       {page === "advanced" && <div className="cfg-stack">
         {draft && <Kernel catalog={catalog} config={draft} onChange={change} providerSecrets={secrets.providers} />}
         <Section title="config.json" action={<button className="btn" disabled={!draft || invalidFields.size > 0} onClick={() => draft && change(draft)}><FileJson size={14} />格式化 JSON</button>}>

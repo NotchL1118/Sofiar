@@ -287,6 +287,9 @@ importers:
       '@sofia/ext-usage':
         specifier: workspace:*
         version: link:../ext-usage
+      '@sofia/ext-web':
+        specifier: workspace:*
+        version: link:../ext-web
       jiti:
         specifier: ^2.7.0
         version: 2.7.0
@@ -454,6 +457,12 @@ importers:
       vite:
         specifier: ^7.3.8
         version: 7.3.8(@types/node@24.19.2)(jiti@2.7.0)(lightningcss@1.33.0)
+
+  packages/ext-web:
+    dependencies:
+      '@sofia/core':
+        specifier: workspace:*
+        version: link:../core
 
   packages/panel:
     dependencies:

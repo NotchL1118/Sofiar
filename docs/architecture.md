@@ -84,6 +84,7 @@ packages/
   ext-usage/        usage.db 的写入与聚合查询、用量统计 Panel
   ext-heartbeat/    定时/空闲产生 internal Signal
   ext-telegram/     Telegram Channel
+  ext-web/          DeepSeek 网页搜索与读取工具
   ext-desktop/      Desktop Channel、管理 HTTP 接口、事件 WebSocket、Panel 路由与静态文件
 apps/
   desktop/          Electron 聊天窗口、设置、运行概览、Timeline 与扩展 Panel
@@ -543,6 +544,7 @@ pi-agent-core 的原始事件（`agent_start` `turn_start` `turn_end` `message_s
     { "use": "@sofia/ext-memory-md", "config": { "budgetTokens": 1500, "model": { "provider": "my-proxy", "id": "deepseek-chat" } } },
     { "use": "@sofia/ext-compaction" },
     { "use": "@sofia/ext-telegram", "config": { "ownerUserId": 123456 } },
+    { "use": "@sofia/ext-web" },
     { "use": "@sofia/ext-desktop",  "config": { "port": 47822 } },
     { "use": "@sofia/ext-heartbeat", "config": { "idleHours": 6, "cron": ["0 9 * * *"] } },
     { "use": "@sofia/ext-trace" },
@@ -568,6 +570,7 @@ pi-agent-core 的原始事件（`agent_start` `turn_start` `turn_end` `message_s
 
 - `providers` 按供应商 ID 一一存放模型供应商的 API Key，不与扩展密钥混用。
 - `secrets` 存放扩展通过 `sofia.secret(name)` 读取的命名密钥（未设置时回退到同名环境变量）。
+- 桌面设置从已配置扩展的 `xSofia: "secret-ref"` 字段发现密钥名，优先使用配置值，其次使用 schema 默认值。可在扩展表单中修改密钥名，并查看状态、保存或移除对应的文件密钥。
 
 ---
 
@@ -695,6 +698,12 @@ ext-trace 的 Panel 提供 `GET /api/ext/trace/events`，从 `trace.db` 按 Run�
 订阅只读事件流中的 `llm_request`（涵盖主对话 Turn 与各 Extension 的 `complete()` 调用），将精简的用量与费用元数据写入独立的 `usage.db`（ADR-0009），与可随时清理的 `trace.db` 解耦。表结构、写入逻辑与只读聚合查询 `queryUsage()` 均内聚在 `@sofia/ext-usage` 包内；不做历史库回填，写入失败只打日志。
 
 ext-usage 的 Panel 通过 `GET /api/ext/usage/report` 调用 `queryUsage()`。用量页按时间范围展示总请求数（含失败数）、已计价总费用（USD，区分未配置单价的自定义模型）、总 Token 与缓存命中率。趋势图可切换费用、Token 堆叠结构、缓存命中率和请求数。明细分别按模型与来源（主对话或各 Extension）分组。页面订阅 `llm_request`，收到事件后防抖刷新。
+
+### 10.10 ext-web
+
+- 在桌面设置的「扩展」中添加 `@sofia/ext-web`，或将其加入 `config.json` 的 `extensions`。密钥名由 `apiKeySecret` 指定，默认为 `DEEPSEEK_SEARCH_API_KEY`。缺少密钥时扩展加载失败。
+- `web_search` 返回结果标题、链接和摘要，默认 5 条（`defaultCount`），可用 `localization` 指定用于本地化的 IP。`web_fetch` 读取 HTTP(S) 网页的 Markdown 正文，默认保留 12000 字符（`maxFetchChars`）。设 `enableFetch: false` 可仅启用搜索。
+- 请求遵循 Run 中止信号，默认超时 15000 毫秒（`timeoutMs`）。服务地址可通过 `apiBase` 配置，默认为 `https://api.deepseek.com`。接口格式见 [DeepSeek Search & Fetch](https://api-docs.deepseek.com/guides/search/)。
 
 ---
 

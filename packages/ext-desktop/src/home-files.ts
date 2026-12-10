@@ -1,15 +1,10 @@
 import { closeSync, existsSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
-import type { SofiaConfig } from "@sofia/core"
+import type { ExtensionInfo, SofiaConfig } from "@sofia/core"
 import { HttpError } from "./http.ts"
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v)
-
-function extensionConfig(config: SofiaConfig, name: string) {
-  const entry = config.extensions?.find(({ use }) => use === `@sofia/${name}` || use.endsWith(`/${name}`) || use.endsWith(`/${name}/src/index.ts`))
-  return isObject(entry?.config) ? entry.config : {}
-}
 
 function writeAtomic(path: string, contents: string, mode?: number) {
   const tmp = `${path}.tmp`
@@ -54,7 +49,7 @@ function readSecrets(path: string): { providers: Record<string, string>; secrets
   return { providers: readStringMap(parsed.providers), secrets: readStringMap(parsed.secrets) }
 }
 
-export async function listSecrets(home: string, config: SofiaConfig) {
+export async function listSecrets(home: string, config: SofiaConfig, extensions: readonly Pick<ExtensionInfo, "use" | "configSchema">[] = []) {
   const { providers: storedProviders, secrets } = readSecrets(join(home, "secrets.json"))
   const { builtinProviders } = await import("@earendil-works/pi-ai/providers/all")
   const ctx = {
@@ -81,8 +76,18 @@ export async function listSecrets(home: string, config: SofiaConfig) {
     }
   }
 
-  const token = extensionConfig(config, "ext-telegram").tokenSecret
-  const names = new Set([...Object.keys(secrets), typeof token === "string" && token ? token : "TELEGRAM_BOT_TOKEN"])
+  const names = new Set(Object.keys(secrets))
+  for (const entry of config.extensions ?? []) {
+    const schema = extensions.find(({ use, configSchema }) => use === entry.use && configSchema)?.configSchema
+    if (!isObject(schema) || !isObject(schema.properties)) continue
+    const settings = isObject(entry.config) ? entry.config : {}
+    for (const [key, field] of Object.entries(schema.properties)) {
+      if (!isObject(field) || field.xSofia !== "secret-ref") continue
+      const value = settings[key]
+      const name = typeof value === "string" && value ? value : field.default
+      if (typeof name === "string" && name) names.add(name)
+    }
+  }
   return {
     providers,
     keys: [...names].sort().map((name) => ({ name, inFile: Boolean(secrets[name]), inEnv: Object.hasOwn(process.env, name) && Boolean(process.env[name]) })),

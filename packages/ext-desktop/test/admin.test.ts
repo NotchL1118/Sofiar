@@ -5,7 +5,7 @@ import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { text as readText } from "node:stream/consumers"
 import { createModels, fauxAssistantMessage, fauxProvider } from "@earendil-works/pi-ai"
-import { createKernel, createModelRuntime, type ExtensionDef, type ExtensionInfo, type HostAPI, type SofiaConfig, type SofiaEvent } from "@sofia/core"
+import { createKernel, createModelRuntime, type ExtensionDef, type ExtensionInfo, type HostAPI, secretRefSchema, type SofiaConfig, type SofiaEvent } from "@sofia/core"
 import type { PanelDef, RouteHandler } from "@sofia/panel"
 import { afterEach, expect, it, vi } from "vitest"
 import { WebSocket } from "ws"
@@ -87,7 +87,7 @@ it("配置目录包含内置模型、daemon 支持的 API 和未启用的官方�
   })
   expect(body.officialExtensions.map((ext: { use: string }) => ext.use)).toEqual([
     "@sofia/ext-persona", "@sofia/ext-memory-md", "@sofia/ext-compaction", "@sofia/ext-telegram",
-    "@sofia/ext-desktop", "@sofia/ext-heartbeat", "@sofia/ext-trace", "@sofia/ext-usage",
+    "@sofia/ext-desktop", "@sofia/ext-heartbeat", "@sofia/ext-trace", "@sofia/ext-usage", "@sofia/ext-web",
   ])
   for (const name of ["memory-md", "compaction"]) {
     const extension = body.officialExtensions.find((ext: { name: string }) => ext.name === name)
@@ -113,18 +113,44 @@ it("桌面宿主可以在 Daemon 未启动时读取配置目录和更新密钥�
   }
 })
 
+it("从配置的扩展 schema 发现默认及自定义密钥名", async () => {
+  const home = mkdtempSync(join(tmpdir(), "sofia-secret-refs-"))
+  cleanup = async () => { rmSync(home, { recursive: true, force: true }) }
+  const { officialExtensions } = await getCatalog()
+  vi.stubEnv("TELEGRAM_BOT_TOKEN", "")
+  vi.stubEnv("DEEPSEEK_SEARCH_API_KEY", "env-fixture")
+  vi.stubEnv("CUSTOM_BOT_KEY", "")
+  updateSecrets(home, { set: { CUSTOM_BOT_KEY: "bot-fixture" } })
+  const extensions: NonNullable<SofiaConfig["extensions"]> = [{ use: "@sofia/ext-telegram" }, { use: "@sofia/ext-web", enabled: false }]
+  const state = await listSecrets(home, { extensions }, officialExtensions)
+  expect(state.keys).toEqual([
+    { name: "CUSTOM_BOT_KEY", inFile: true, inEnv: false },
+    { name: "DEEPSEEK_SEARCH_API_KEY", inFile: false, inEnv: true },
+    { name: "TELEGRAM_BOT_TOKEN", inFile: false, inEnv: false },
+  ])
+  extensions[0] = { use: "@sofia/ext-telegram", config: { tokenSecret: "CUSTOM_BOT_KEY" } }
+  expect((await listSecrets(home, { extensions }, officialExtensions)).keys).toEqual(state.keys.slice(0, 2))
+})
+
 it("密钥接口分离供应商密钥与扩展命名密钥，保存、重命名与删除都只返回状态", async () => {
-  const t = await boot()
+  const t = await boot({ skipped: [{
+    name: "local", use: "./local.ts", status: "disabled",
+    configSchema: { properties: { token: secretRefSchema("LOCAL_DEFAULT_KEY") } },
+  }] })
   const file = join(t.home, "secrets.json")
   const url = "/api/secrets"
   const get = () => t.call("GET", url)
   const put = (body: unknown) => t.call("PUT", url, body)
-  expect((await get()).body.keys).toEqual([{ name: "TELEGRAM_BOT_TOKEN", inFile: false, inEnv: false }])
+  expect((await get()).body.keys).toEqual([])
 
-  const config = { ...t.config, providers: { demo: { api: "openai-completions", baseUrl: "http://127.0.0.1:1/v1", models: [{ id: "m", contextWindow: 4096, maxTokens: 512 }] } }, extensions: [{ use: "@sofia/ext-telegram", config: { tokenSecret: "BOT_TEST_KEY" } }] }
+  const config = { ...t.config, providers: { demo: { api: "openai-completions", baseUrl: "http://127.0.0.1:1/v1", models: [{ id: "m", contextWindow: 4096, maxTokens: 512 }] } }, extensions: [
+    { use: "@sofia/ext-telegram", config: { tokenSecret: "BOT_TEST_KEY" } },
+    { use: "./local.ts", enabled: false, config: { token: "LOCAL_TEST_KEY" } },
+  ] }
   await t.call("PUT", "/api/config", config)
   vi.stubEnv("BOT_TEST_KEY", "env-fixture")
   vi.stubEnv("DEEPSEEK_API_KEY", "deepseek-env-fixture")
+  vi.stubEnv("LOCAL_TEST_KEY", "local-env-fixture")
   const providers = { anthropic: "ant-fixture", demo: "demo-fixture" }
   const set = { EXTRA_TEST_KEY: "extra-fixture" }
   writeFileSync(`${file}.tmp`, "interrupted", { mode: 0o644 })
@@ -137,6 +163,7 @@ it("密钥接口分离供应商密钥与扩展命名密钥，保存、重命名�
   expect(state.body.keys).toEqual([
     { name: "BOT_TEST_KEY", inFile: false, inEnv: true },
     { name: "EXTRA_TEST_KEY", inFile: true, inEnv: false },
+    { name: "LOCAL_TEST_KEY", inFile: false, inEnv: true },
   ])
   expect(state.body.providers).toMatchObject({
     anthropic: { inFile: true },

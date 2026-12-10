@@ -106,7 +106,7 @@ footer{color:var(--muted);font-size:13px}
       <div class="row">
         <span class="chip">ext-desktop</span><span class="chip">ext-telegram</span><span class="chip">ext-usage</span>
         <span class="chip">ext-persona</span><span class="chip">ext-memory-md</span><span class="chip">ext-compaction</span>
-        <span class="chip">ext-heartbeat</span><span class="chip">ext-trace</span>
+        <span class="chip">ext-heartbeat</span><span class="chip">ext-trace</span><span class="chip">ext-web</span>
       </div>
       <div class="box kernel"><b>内核 packages/core</b>
         <small>Queue · 调度（防抖 / 优先级 / steer）· Signal 渲染 · Timeline · Agent 封装（pi-agent-core 的 Agent 类）· Section 与工具注册表 · Compaction 触发与记账 · Hook 分发 · 只读事件流</small></div>
@@ -325,6 +325,7 @@ sofia.host.{ extensions, readConfig, writeConfig, restart }          // 给 ext-
       <tr><td><code>ext-heartbeat</code></td><td>cron 或空闲 N 小时产生内部 Signal，默认目标为 Owner 最近活跃的私聊 Room</td></tr>
       <tr><td><code>ext-trace</code></td><td>订阅事件流写入 trace.db，默认不存完整 payload</td></tr>
       <tr><td><code>ext-usage</code></td><td>汇总模型请求的 Token 和费用，提供用量统计 Panel</td></tr>
+      <tr><td><code>ext-web</code></td><td>通过 DeepSeek Search &amp; Fetch 提供网页搜索（<code>web_search</code>）与正文读取（<code>web_fetch</code>）工具</td></tr>
     </tbody>
   </table></div>
 </section>
@@ -360,7 +361,7 @@ sofia.host.{ extensions, readConfig, writeConfig, restart }          // 给 ext-
   core/  daemon/
   ext-persona/  ext-memory-md/  ext-compaction/
   ext-telegram/ ext-desktop/    ext-heartbeat/
-  ext-trace/    ext-usage/
+  ext-trace/    ext-usage/      ext-web/
 apps/
   desktop/</pre>
     <ol style="margin:0;padding-left:20px">

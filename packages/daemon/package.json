@@ -21,6 +21,7 @@
     "@sofia/ext-telegram": "workspace:*",
     "@sofia/ext-trace": "workspace:*",
     "@sofia/ext-usage": "workspace:*",
+    "@sofia/ext-web": "workspace:*",
     "jiti": "^2.7.0"
   }
 }

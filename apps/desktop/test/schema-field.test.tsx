@@ -1,14 +1,16 @@
+import { secretRefSchema } from "@sofia/core"
 import * as panel from "@sofia/panel/react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { afterEach, expect, it, vi } from "vitest"
 import ExtensionsPage from "../src/config/ExtensionsPage"
-import type { Config, Schema } from "../src/config/model"
+import type { Config, Schema, SecretKey } from "../src/config/model"
 
-function renderFields(schema: Schema, settings: Record<string, unknown> = {}) {
+function renderFields(schema: Schema, settings: Record<string, unknown> = {}, secretKeys: SecretKey[] = []) {
   const onChange = vi.fn<(next: Config) => void>()
   const html = renderToStaticMarkup(<ExtensionsPage config={{ extensions: [{ use: "example", config: settings }] }}
     info={[{ name: "example", use: "example", status: "loaded", configSchema: schema }]}
     catalog={{ officialExtensions: [], builtinProviders: [], supportedApis: [] }}
+    secretKeys={secretKeys} secretActions={{ writeSecrets: vi.fn(), refreshSecrets: vi.fn(), onStored: vi.fn(), notify: vi.fn() }}
     running onChange={onChange} reportInvalid={() => {}} goProviders={() => {}} />)
   return { html, onChange }
 }
@@ -61,4 +63,33 @@ it("keeps enum choices available with their original values", () => {
   expect(options.find(option => option.value === value)?.label).toBe("跟随默认")
   choose(options.find(option => option.label === "0")!.value)
   expect(onChange.mock.lastCall![0].extensions![0]!.config).toEqual({ level: 0 })
+})
+
+it("shows inline secret controls for the configured name or schema default", () => {
+  const schema = { properties: { token: secretRefSchema("DEFAULT_KEY") } }
+  const keys = [
+    { name: "DEFAULT_KEY", inFile: false, inEnv: true },
+    { name: "CUSTOM_KEY", inFile: true, inEnv: false },
+  ]
+  const defaults = renderFields(schema, {}, keys).html
+  expect(defaults).toContain("密钥名：DEFAULT_KEY")
+  expect(defaults).toContain(">修改密钥名</button>")
+  expect(defaults).not.toContain('placeholder="DEFAULT_KEY"')
+  expect(defaults).toContain('aria-label="DEFAULT_KEY 新值"')
+  expect(defaults).toContain("环境变量已设置")
+  const custom = renderFields(schema, { token: "CUSTOM_KEY" }, keys).html
+  expect(custom).toContain('placeholder="DEFAULT_KEY"')
+  expect(custom).toContain('type="password" aria-label="CUSTOM_KEY 新值"')
+  expect(custom).toContain("secrets.json 已设置")
+  expect(custom).toContain(">移除</button>")
+  expect(renderFields(schema).html).toContain(">未设置</span>")
+})
+
+it("shows default placeholders on string and numeric fields", () => {
+  const { html } = renderFields({ properties: {
+    apiBase: { type: "string", default: "https://api.deepseek.com" },
+    defaultCount: { type: "integer", default: 5 },
+  } })
+  expect(html).toContain('placeholder="默认：https://api.deepseek.com"')
+  expect(html).toContain('placeholder="默认：5"')
 })

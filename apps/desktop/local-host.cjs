@@ -28,6 +28,15 @@ function createLocalHost({ home, resourcesPath }) {
       return {}
     }
   }
+  async function getExtensions(config) {
+    const [daemon] = await load()
+    const { loaded, skipped } = await daemon.loadExtensions(config, home)
+    return [...loaded.map(({ def, use, config }) => ({
+      name: def.name, use, status: "loaded",
+      ...(config !== undefined ? { config } : {}),
+      ...(def.configSchema ? { configSchema: def.configSchema } : {}),
+    })), ...skipped]
+  }
 
   return {
     ensureConfig: readConfig,
@@ -42,17 +51,12 @@ function createLocalHost({ home, resourcesPath }) {
       return desktop.getCatalog()
     },
     async getExtensions() {
-      const [daemon] = await load()
-      const { loaded, skipped } = await daemon.loadExtensions(await configOrEmpty(), home)
-      return [...loaded.map(({ def, use, config }) => ({
-        name: def.name, use, status: "loaded",
-        ...(config !== undefined ? { config } : {}),
-        ...(def.configSchema ? { configSchema: def.configSchema } : {}),
-      })), ...skipped]
+      return getExtensions(await configOrEmpty())
     },
     async readSecrets() {
       const [, desktop] = await load()
-      return desktop.listSecrets(home, await configOrEmpty())
+      const config = await configOrEmpty()
+      return desktop.listSecrets(home, config, await getExtensions(config))
     },
     async writeSecrets(body) {
       const [, desktop] = await load()

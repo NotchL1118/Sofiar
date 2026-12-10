@@ -266,6 +266,16 @@ export function modelRefSchema(description?: string) {
   } as const
 }
 
+export function secretRefSchema(defaultName: string, description?: string) {
+  return {
+    type: "string",
+    minLength: 1,
+    default: defaultName,
+    xSofia: "secret-ref",
+    ...(description === undefined ? {} : { description }),
+  } as const
+}
+
 export interface ResolvedModel {
   model: Model<Api>
   thinking?: ThinkingLevel

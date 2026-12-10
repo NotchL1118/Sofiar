@@ -29,7 +29,7 @@ describe("offline desktop settings", () => {
 
   it("lists the official catalog and reads enabled and disabled extension schemas", async () => {
     const { officialExtensions } = await host.getCatalog()
-    expect(officialExtensions).toHaveLength(8)
+    expect(officialExtensions).toHaveLength(9)
     expect(officialExtensions).not.toContainEqual(expect.objectContaining({ use: "@sofia/ext-admin" }))
     const desktop = { use: "@sofia/ext-desktop", config: { port: 48821 } }
     await host.writeConfig({ extensions: [desktop, { use: "@sofia/ext-persona", enabled: false }] })
@@ -40,9 +40,14 @@ describe("offline desktop settings", () => {
   })
 
   it("edits secrets and returns only key metadata, even with malformed config", async () => {
-    await host.writeConfig({ extensions: [{ use: "@sofia/ext-telegram", config: { tokenSecret: "LOCAL_HOST_TEST_KEY" } }] })
+    await host.writeConfig({ extensions: [
+      { use: "@sofia/ext-telegram", config: { tokenSecret: "LOCAL_HOST_TEST_KEY" } },
+      { use: "@sofia/ext-web", enabled: false },
+    ] })
     const key = { name: "LOCAL_HOST_TEST_KEY", inFile: false, inEnv: false }
-    expect((await host.readSecrets()).keys).toContainEqual(key)
+    const initial = await host.readSecrets()
+    expect(initial.keys).toContainEqual(key)
+    expect(initial.keys).toContainEqual(expect.objectContaining({ name: "DEEPSEEK_SEARCH_API_KEY" }))
     writeFileSync(join(home, "config.json"), "{")
     await expect(host.readConfig()).rejects.toThrow("invalid JSON")
     expect(await host.getExtensions()).toEqual([])

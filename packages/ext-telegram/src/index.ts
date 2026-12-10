@@ -5,7 +5,7 @@
  */
 import { readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { defineExtension, type RoomRef, type Signal } from "@sofia/core"
+import { defineExtension, type RoomRef, secretRefSchema, type Signal } from "@sofia/core"
 
 export interface TelegramConfig {
   /** Owner 的 Telegram 用户 ID（数字）。只依据它判定 Owner，绝不依据显示名 */
@@ -78,7 +78,7 @@ export default defineExtension<TelegramConfig>({
     type: "object",
     properties: {
       ownerUserId: { type: "number", description: "Owner 的 Telegram 用户 ID" },
-      tokenSecret: { type: "string", description: "bot token 的密钥名，默认 TELEGRAM_BOT_TOKEN" },
+      tokenSecret: secretRefSchema("TELEGRAM_BOT_TOKEN", "bot token 的密钥名，默认 TELEGRAM_BOT_TOKEN"),
       debounceMs: { type: "number" },
       apiBase: { type: "string" },
       pollTimeoutSec: { type: "number" },

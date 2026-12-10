@@ -26,7 +26,7 @@ export default defineExtension<{ greeting?: string }>({
 |---|---|---|
 | 往系统提示词里放一段少变的内容 | `ext-persona` | `registerSection` |
 | 接一个聊天平台 | `ext-telegram`（轮询）、`ext-desktop`（开端口） | `registerChannel`、`signal`、`registerTool`、`secret` |
-| 给她一个工具 | `ext-desktop` 的 expression | `registerTool` |
+| 给她一个工具 | `ext-web` 的网页搜索与读取 | `registerTool` |
 | 让她主动想起一件事 | `ext-heartbeat` | `signal`（`source.kind: "internal"`） |
 | 在压缩时做事 | `ext-compaction`、`ext-memory-md` | `on("before_compact")`、`on("compacted")`、`complete` |
 | 旁观她的行为 | `ext-trace`、`ext-desktop` | `events.subscribe` |
@@ -34,6 +34,8 @@ export default defineExtension<{ greeting?: string }>({
 | 检索式记忆 | 尚无；用 `on("run_start")` 返回 `{ recall }` | `timeline.query` |
 
 `sofia.complete(context)` 使用主对话模型。扩展可在 `configSchema.properties` 中用 `model: modelRefSchema("模型用途")` 声明可选的 `ModelRef` 字段，再用 `sofia.complete(context, { model: sofia.config.model })` 发起请求。工具可通过 schema 上的 `xSofia: "model-ref"` 识别该字段。
+
+从 `@sofia/core` 导入 `secretRefSchema`，在 `configSchema.properties` 中用 `apiKeySecret: secretRefSchema("MY_API_KEY", "API Key 的密钥名")` 声明命名密钥。扩展在 `setup` 中调用 `sofia.secret(sofia.config.apiKeySecret ?? "MY_API_KEY")` 读取密钥。桌面设置根据 `xSofia: "secret-ref"` 显示有效密钥名的状态，并可直接将密钥值保存到 `secrets.json`。`config.json` 只保存可选的密钥名覆写。
 
 ## 给桌面设置加 Panel
 

@@ -1,12 +1,18 @@
 import { useEffect, useId, useState } from "react"
 import { ArrowDown, ArrowUp, Plus } from "lucide-react"
 import { AddName, Field, Remove, Section } from "./Fields"
-import { isObject, moveExtension, pretty, updateField, isModelSchema, extensionDetails, type Catalog, type Config, type EditorProps, type Extension, type ExtensionInfo, type ProviderSecret, type Schema } from "./model"
+import { isObject, moveExtension, pretty, updateField, isModelSchema, extensionDetails, type Catalog, type Config, type EditorProps, type Extension, type ExtensionInfo, type ProviderSecret, type Schema, type SecretKey } from "./model"
 
 import { Dialog, Input, NumberInput, Select, Switch } from "@sofia/panel/react"
 import { ExtensionModel } from "./Models"
+import { SecretBadges, SecretEditor, type SecretActions } from "./Secrets"
 
 type ReportInvalid = (id: string, invalid: boolean) => void
+
+interface SecretControls {
+  secretKeys: SecretKey[]
+  secretActions: SecretActions
+}
 
 function JsonField({ label, value, onChange, reportInvalid }: {
   label: string; value: unknown; onChange: (value: unknown) => void; reportInvalid: ReportInvalid
@@ -46,7 +52,27 @@ function choiceKey(value: unknown) {
     ? Object.fromEntries(Object.keys(item).sort().map(key => [key, item[key]])) : item)
 }
 
-function SchemaField({ name, required, schema, value, onChange, reportInvalid, controls }: {
+function SecretRefField({ label, hint, defaultName, value, onChange, secretKeys, secretActions }: SecretControls & {
+  label: string; hint?: string; defaultName: string; value: unknown; onChange: (value: unknown) => void
+}) {
+  const current = typeof value === "string" ? value : ""
+  const keyName = current || defaultName
+  const [editingName, setEditingName] = useState(Boolean(current && current !== defaultName))
+  const secret = secretKeys.find(key => key.name === keyName) ?? { name: keyName, inFile: false, inEnv: false }
+  return <div className="cfg-stack-tight">
+    <div className="cfg-title"><strong>{label}</strong><SecretBadges {...secret} /></div>
+    {hint && <small className="muted">{hint}</small>}
+    {keyName.trim() && <SecretEditor key={keyName} secret={secret} {...secretActions} />}
+    <div className="cfg-actions">
+      <small className="muted">密钥名：{keyName || "未指定"}</small>
+      <button type="button" className="cfg-link" onClick={() => setEditingName(open => !open)}>{editingName ? "收起" : "修改密钥名"}</button>
+      {current && <button type="button" className="cfg-link" onClick={() => { onChange(undefined); setEditingName(false) }}>恢复默认</button>}
+    </div>
+    {editingName && <Input aria-label={label + " 密钥名"} value={current} placeholder={defaultName} onChange={e => onChange(e.target.value || undefined)} />}
+  </div>
+}
+
+function SchemaField({ name, required, schema, value, onChange, reportInvalid, controls, secretKeys, secretActions }: SecretControls & {
   controls: { config: Config; catalog: Catalog; providerSecrets?: Record<string, ProviderSecret>; goProviders: () => void }; name: string; required?: boolean; schema: Schema; value: unknown; onChange: (value: unknown) => void; reportInvalid: ReportInvalid
 }) {
   const id = useId()
@@ -57,6 +83,9 @@ function SchemaField({ name, required, schema, value, onChange, reportInvalid, c
   const hint = typeof schema.description === "string" ? schema.description : undefined
   if (isModelSchema(schema)) return <div className="cfg-stack-tight"><strong>{label}</strong>{hint && <small className="muted">{hint}</small>}
     <ExtensionModel {...controls} value={value} onChange={onChange} /></div>
+  if (schema.xSofia === "secret-ref") return <SecretRefField label={label} hint={hint}
+    defaultName={typeof schema.default === "string" ? schema.default : ""}
+    value={value} onChange={onChange} secretKeys={secretKeys} secretActions={secretActions} />
   let choices: Schema["oneOf"]
   if (Array.isArray(schema.oneOf) && schema.oneOf.length > 0
     && schema.oneOf.every(option => isObject(option) && Object.hasOwn(option, "const"))) {
@@ -79,12 +108,15 @@ function SchemaField({ name, required, schema, value, onChange, reportInvalid, c
   }
   if (schema.type === "string") {
     const text = typeof value === "string" ? value : ""
+    const placeholder = typeof schema.default === "string" ? `默认：${schema.default}`
+      : typeof schema.examples?.[0] === "string" ? schema.examples[0] : undefined
     return <Field label={label} hint={hint}>{schema.xSofia === "textarea"
       ? <textarea className="cfg-textarea" value={text} placeholder={typeof schema.examples?.[0] === "string" ? schema.examples[0] : undefined}
         onChange={e => onChange(e.target.value || undefined)} />
-      : <Input value={text} onChange={e => onChange(e.target.value || undefined)} />}</Field>
+      : <Input value={text} placeholder={placeholder} onChange={e => onChange(e.target.value || undefined)} />}</Field>
   }
   if (schema.type === "number" || schema.type === "integer") return <Field label={label} hint={hint}><NumberInput step={schema.type === "integer" ? 1 : "any"}
+    placeholder={typeof schema.default === "number" ? `默认：${schema.default}` : undefined}
     value={typeof value === "number" ? value : ""} aria-invalid={integerError} onChange={(e) => {
       const number = e.target.valueAsNumber
       const invalid = schema.type === "integer" && Number.isFinite(number) && !Number.isInteger(number)
@@ -109,7 +141,7 @@ function SchemaField({ name, required, schema, value, onChange, reportInvalid, c
   return <JsonField label={label + " · JSON"} value={value} onChange={onChange} reportInvalid={reportInvalid} />
 }
 
-export default function ExtensionsPage({ config, onChange, catalog, info, running, providerSecrets, reportInvalid, goProviders }: EditorProps & {
+export default function ExtensionsPage({ config, onChange, catalog, info, running, providerSecrets, reportInvalid, goProviders, secretKeys, secretActions }: EditorProps & SecretControls & {
   catalog: Catalog; info: ExtensionInfo[]; running: boolean; providerSecrets?: Record<string, ProviderSecret>; reportInvalid: ReportInvalid; goProviders: () => void
 }) {
   const entries = config.extensions ?? []
@@ -181,6 +213,7 @@ export default function ExtensionsPage({ config, onChange, catalog, info, runnin
               {properties && Object.keys(properties).length && (entry.config === undefined || isObject(entry.config)) ? Object.entries(properties).map(([key, field]) =>
                 <SchemaField key={key} name={key} required={schema?.required?.includes(key)} schema={field}
                   controls={{ config, catalog, providerSecrets, goProviders }} value={settings[key]} reportInvalid={reportInvalid}
+                  secretKeys={secretKeys} secretActions={secretActions}
                   onChange={value => replace(index, { ...entry, config: updateField(settings, key, value) })} />)
                 : <JsonField label="扩展配置 · JSON" value={entry.config} reportInvalid={reportInvalid}
                   onChange={value => replace(index, updateField(entry, "config", value))} />}

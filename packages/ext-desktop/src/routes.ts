@@ -33,7 +33,14 @@ export function createHttpHandler(
   router.get("/api/extensions", () => sofia.host.extensions())
   router.get("/api/catalog", getCatalog)
 
-  router.get("/api/secrets", () => listSecrets(sofia.home, sofia.host.readConfig()))
+  router.get("/api/secrets", async () => {
+    const config = sofia.host.readConfig()
+    const extensions = sofia.host.extensions()
+    // 新保存的官方扩展在 Daemon 重启前也可以读取密钥状态。
+    const pending = config.extensions?.some(({ use }) => !extensions.some((ext) => ext.use === use))
+    const official = pending ? (await getCatalog()).officialExtensions : []
+    return listSecrets(sofia.home, config, [...extensions, ...official])
+  })
   router.put("/api/secrets", async ({ body }) => updateSecrets(sofia.home, await body()))
   router.get("/api/config", () => sofia.host.readConfig())
   router.put("/api/config", async ({ body }) => {
