@@ -9,7 +9,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "package": "node scripts/package-mac.mjs",
-    "start": "pnpm build && electron .",
+    "start": "node scripts/build-glance-helper.mjs && pnpm build && electron .",
     "electron": "electron .",
     "typecheck": "tsc -b",
     "test": "vitest run"

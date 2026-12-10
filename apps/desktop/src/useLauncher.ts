@@ -10,6 +10,36 @@ export interface AvatarChoice {
   modelUrl: string
 }
 
+export interface GlanceApp {
+  bundleId: string
+  app: string
+}
+
+export interface GlanceSettings {
+  enabled: boolean
+  intervalMinutes: number
+  blockedApps: GlanceApp[]
+}
+
+export interface GlancePreview {
+  at: number
+  source: "auto" | "owner" | "tool"
+  blocked?: false
+  app: string
+  title: string
+  image: string
+}
+
+export type GlanceEvent = GlancePreview | { at: number; source: "owner"; blocked: true; app: string }
+
+export interface GlanceState {
+  settings: GlanceSettings
+  permission: "granted" | "denied" | "not-determined" | "restricted" | "unknown"
+  helper: boolean
+  connected: boolean
+  lastGlance?: GlancePreview
+}
+
 export interface DesktopPresence extends AvatarPresence {
   avatarId: string
   modelUrl: string
@@ -47,6 +77,14 @@ export interface LauncherState {
 export interface SofiaLauncherAPI {
   getPresence(): Promise<DesktopPresence>
   onPresence(callback: (presence: DesktopPresence) => void): () => void
+  getGlance(): Promise<GlanceState>
+  setGlanceSettings(patch: Partial<GlanceSettings>): Promise<GlanceState>
+  onGlanceState(callback: (state: GlanceState) => void): () => void
+  onGlance(callback: (event: GlanceEvent) => void): () => void
+  listRunningApps(): Promise<GlanceApp[]>
+  openScreenPermission(): Promise<void>
+  previewGlance(): Promise<GlanceEvent>
+  glanceNow(): Promise<GlanceEvent>
   setPresenceMode(mode: PresenceMode): Promise<void>
   updateAvatarState(patch: AvatarPatch): Promise<void>
   resetOverlayPosition(): Promise<void>

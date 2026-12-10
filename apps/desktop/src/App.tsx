@@ -4,6 +4,7 @@ import { ImagePlus, X } from "lucide-react"
 import { WindowBar } from "./Stage"
 import { SpeechCard } from "./SpeechCard"
 import { AvatarView } from "./AvatarView"
+import { GlanceBlink } from "./GlanceBlink"
 import { ChatStream } from "./ChatStream"
 import { Composer, useAttachments } from "./Composer"
 import { Settings, type SettingsPage } from "./Settings"
@@ -11,6 +12,7 @@ import { imageUrl } from "./images"
 import type { ChatImage } from "./protocol"
 import { useStageLayout, useTheme } from "./preferences"
 import { useAvatarSession } from "./useAvatarSession"
+import { glanceNow, glanceReady, useGlanceBlink, useGlanceState } from "./useGlance"
 import type { Launcher } from "./useLauncher"
 
 function ServiceBanner({ launcher, openSettings, reportError }: {
@@ -87,6 +89,11 @@ export function App() {
     window.addEventListener("keydown", onKeyDown)
     return () => window.removeEventListener("keydown", onKeyDown)
   }, [openSettings, closeSettings, view, historyOpen, lightbox])
+  const glance = useGlanceState(api)
+  const blink = useGlanceBlink(api)
+  const glanceTool = glance?.settings.enabled
+    ? { look: glanceReady(glance) ? () => glanceNow(api!, desktop.reportError) : undefined }
+    : undefined
   const connected = active && desktop.connection === "online"
   const status = desktop.chat.runState
   const statusText = status === "idle" ? "在线" : status === "thinking" ? "正在思考…" : "正在输入…"
@@ -122,6 +129,7 @@ export function App() {
             theme: theme.resolvedTheme, stageSide: "left", framing: stageLayout === "theater" ? "theater" : "full", snappedEdge: presence.snappedEdge }}
           initialCue={{ emotion: presence.emotion, blush: presence.blush, posture: presence.posture }}
           lastCue={desktop.lastCue} onReady={onReady} onTouch={desktop.sendTouch} />}
+        {blink > 0 && <GlanceBlink key={blink} />}
         {windowLayout === "side" && <div className="stage-nameplate">Sofia<span className="stage-status" role="status">{statusText}</span></div>}
       </aside>
       {windowLayout === "theater" && !historyOpen && <SpeechCard desktop={desktop} statusText={statusText} preview={preview} />}
@@ -131,7 +139,7 @@ export function App() {
         <div className="chat-dock">
           {launcher && launcher.status !== "running" && <ServiceBanner launcher={launcher} openSettings={openSettings} reportError={desktop.reportError} />}
           <Composer uploads={uploads} connected={connected} active={status !== "idle"}
-            say={desktop.say} stop={desktop.stop} newSession={desktop.newSession} preview={preview} />
+            say={desktop.say} stop={desktop.stop} newSession={desktop.newSession} preview={preview} glance={glanceTool} />
         </div>
       </main>
       {dragging && <div className="drop-overlay"><ImagePlus size={30} /><span>松开以添加图片</span></div>}

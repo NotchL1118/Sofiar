@@ -3,13 +3,13 @@ import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai"
-import type { ExtensionDef, HookMap, Signal } from "@sofia/core"
+import { formatTime, type ExtensionDef, type HookMap, type Signal } from "@sofia/core"
 import { afterEach, expect, it, vi } from "vitest"
 import { WebSocket } from "ws"
 import { deferred, fakeChannel, room, say, setup, userText } from "../../core/test/harness.ts"
 import type { AvatarCue } from "../src/cue.ts"
 import type { DesktopChatItem } from "../src/history.ts"
-import desktop, { ROOM } from "../src/index.ts"
+import desktop, { ROOM, type DesktopConfig } from "../src/index.ts"
 import { startDesktop } from "./server.ts"
 
 type Frame =
@@ -20,21 +20,23 @@ type Frame =
   | { type: "user_message"; item: DesktopChatItem; clientId?: string }
   | { type: "error"; message: string }
   | { type: "cue"; cue: AvatarCue }
+  | { type: "glance_request"; id: string }
 
 let cleanup: (() => Promise<void>) | undefined
 afterEach(async () => {
   await cleanup?.()
+  vi.useRealTimers()
   vi.restoreAllMocks()
   cleanup = undefined
 })
 
-async function boot(onDisk = false, beforeDesktop: ExtensionDef[] = []) {
+async function boot(onDisk = false, beforeDesktop: ExtensionDef[] = [], config: DesktopConfig = {}) {
   const home = mkdtempSync(join(tmpdir(), "sofia-desktop-"))
   const t = setup({
     home,
     dbPath: onDisk ? join(home, "timeline.db") : ":memory:",
     faux: { tokenSize: { min: 1, max: 1 } },
-    extensions: [...beforeDesktop, { def: desktop, config: { port: 0, pacing: { enabled: false }, maxImageChars: 12, allowedOrigins: ["http://localhost:5173"] } }],
+    extensions: [...beforeDesktop, { def: desktop, config: { port: 0, pacing: { enabled: false }, maxImageChars: 12, allowedOrigins: ["http://localhost:5173"], ...config } }],
   })
   const { kernel } = t
   cleanup = async () => {
@@ -84,6 +86,148 @@ async function boot(onDisk = false, beforeDesktop: ExtensionDef[] = []) {
 }
 
 const capabilities = { emotions: ["happy", "angry"], postures: ["idle", "drowsy", "crossed_arms"], gestures: ["wave"] }
+
+const screenImage = { data: "AA==", mimeType: "image/jpeg" }
+const screenAt = Date.UTC(2026, 10, 10, 12)
+const screenGlance = { type: "glance", image: screenImage, app: "Visual Studio Code", title: "index.ts — Sofia", at: screenAt }
+const glanceHello = { type: "glance_hello", available: true, intervalMinutes: 10 }
+
+it("独立连接上报屏幕感知，连接可用时添加工具和说明，窗口关闭时单独撤销形象工具", async () => {
+  const t = await boot()
+  const windowConnection = once(t.server, "connection")
+  const c = await t.connect()
+  const [windowSocket] = await windowConnection
+  const provider = await t.connect()
+  const spareConnection = once(t.server, "connection")
+  const spare = await t.connect()
+  const [spareSocket] = await spareConnection
+  c.send({ type: "hello", capabilities })
+  await c.flush()
+  provider.send(glanceHello)
+  await provider.flush()
+  spare.send({ ...glanceHello, intervalMinutes: 20 })
+  await spare.flush()
+  t.reply("[[NO_REPLY]]", "[[NO_REPLY]]", "[[NO_REPLY]]", "[[NO_REPLY]]")
+  async function section() {
+    t.heartbeat(true)
+    await t.kernel.whenIdle()
+    return t.entries(["system"]).at(-1)!.data as {
+      sections: Record<string, string>
+      toolsAdded?: { name: string }[]
+      toolsRemoved?: { name: string }[]
+    }
+  }
+  const first = await section()
+  expect(first.toolsAdded?.map(tool => tool.name)).toEqual(expect.arrayContaining(["desktop_act", "desktop_glance"]))
+  expect(first.sections["channel:desktop"]).toContain("每 10 分钟")
+
+  const windowClosed = once(windowSocket, "close")
+  await c.close()
+  await windowClosed
+  const hidden = await section()
+  expect(hidden.toolsRemoved?.map(tool => tool.name)).toEqual(["desktop_act"])
+  expect(hidden.sections["channel:desktop"]).toContain("desktop_glance")
+
+  provider.send({ ...glanceHello, available: false })
+  await provider.flush()
+  expect((await section()).sections["channel:desktop"]).toContain("每 20 分钟")
+
+  const spareClosed = once(spareSocket, "close")
+  await spare.close()
+  await spareClosed
+  const stopped = await section()
+  expect(stopped.toolsRemoved?.map(tool => tool.name)).toEqual(["desktop_glance"])
+  expect(stopped.sections["channel:desktop"]).not.toContain("desktop_glance")
+})
+
+it("自动看屏幕把自定义提示词与原图写入桌面 internal Signal", async () => {
+  const t = await boot(false, [], { glancePrompt: "{time}：{app} / {title}" })
+  const provider = await t.connect()
+  const c = await t.connect()
+  provider.send(glanceHello)
+  provider.send({ ...screenGlance, source: "auto", image: { ...screenImage, data: "A".repeat(16) } })
+  await provider.settle()
+  expect(t.signals()).toEqual([])
+
+  t.reply("[[NO_REPLY]]")
+  provider.send({ ...screenGlance, source: "auto" })
+  await provider.settle()
+  await c.flush()
+  expect(t.signals()).toMatchObject([{
+    at: screenAt, source: { kind: "internal", from: "desktop", room: ROOM }, priority: "low",
+    content: [
+      { type: "text", text: `${formatTime(screenAt)}：Visual Studio Code / index.ts — Sofia` },
+      { type: "image", ...screenImage },
+    ],
+  }])
+  expect(c.received).not.toContainEqual(expect.objectContaining({ type: "user_message" }))
+  expect((await c.history()).items).toEqual([])
+})
+
+it("Owner 看屏幕沿用图片发言、形象说明和聊天广播", async () => {
+  const t = await boot()
+  const provider = await t.connect()
+  const c = await t.connect()
+  c.send({ type: "hello", presence: { mode: "overlay" } })
+  await c.flush()
+  t.reply("[[NO_REPLY]]")
+  provider.send(glanceHello)
+  provider.send({ ...screenGlance, source: "owner" })
+  await provider.settle()
+  await c.flush()
+  const [signal] = t.signals()
+  expect(signal).toMatchObject({
+    at: screenAt, source: { kind: "room", room: ROOM, sender: { id: "owner", name: "Owner", isOwner: true } },
+    priority: "high", content: [{ type: "image", ...screenImage }],
+    notes: [expect.stringContaining("Overlay"), "Owner 请你看一眼屏幕（前台：Visual Studio Code — index.ts — Sofia）"],
+  })
+  expect(c.received).toContainEqual({
+    type: "user_message", item: { seq: 0, id: signal!.id, role: "me", text: "", images: [screenImage], at: screenAt },
+  })
+  expect(provider.received).toEqual([])
+})
+
+it.each([
+  {
+    reply: { image: screenImage, app: "Safari", title: "Sofia" }, isError: false,
+    content: [{ type: "text", text: "前台：Safari — Sofia" }, { type: "image", ...screenImage }],
+  },
+  {
+    reply: { blocked: true, app: "Safari" }, isError: false,
+    content: [{ type: "text", text: expect.stringContaining("在 Owner 的不看名单里，没有截图") }],
+  },
+  {
+    reply: { error: "截屏失败" }, isError: true,
+    content: [{ type: "text", text: "截屏失败" }],
+  },
+  {
+    reply: { image: { ...screenImage, data: "A".repeat(16) }, app: "Safari", title: "Sofia" }, isError: true,
+    content: [{ type: "text", text: expect.stringContaining("无效的截图") }],
+  },
+  {
+    reply: undefined, isError: true,
+    content: [{ type: "text", text: "看屏幕请求超时" }],
+  },
+])("desktop_glance 回合处理提供端结果 $reply", async ({ reply, isError, content }) => {
+  const t = await boot()
+  const provider = await t.connect()
+  const c = await t.connect()
+  provider.send(glanceHello)
+  await provider.flush()
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+  t.reply(fauxAssistantMessage([fauxToolCall("desktop_glance", {})], { stopReason: "toolUse" }), "[[NO_REPLY]]")
+  const requested = once(provider.ws, "message")
+  c.send({ type: "say", text: "看一眼" })
+  const [raw] = await requested
+  const { id } = JSON.parse(raw.toString())
+  expect(provider.received).toEqual([{ type: "glance_request", id: expect.any(String) }])
+  c.send({ type: "glance_result", id, error: "另一个连接的结果" })
+  await c.flush()
+  if (reply) provider.send({ type: "glance_result", id, ...reply })
+  else await vi.advanceTimersByTimeAsync(15_000)
+  await provider.settle()
+  expect(t.entries(["toolResult"]).map(entry => entry.data)).toMatchObject([{ toolName: "desktop_glance", isError, content }])
+})
 
 it("say 广播给所有窗口并创建高优先级的 Owner Signal；回复从思考到说话再到空闲", async () => {
   const t = await boot()

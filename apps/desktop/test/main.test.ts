@@ -52,6 +52,29 @@ async function launch(trayAvailable = true, prefs: Record<string, unknown> = {},
   vi.stubEnv("SOFIA_HOME", home)
   vi.stubEnv("SOFIA_DESKTOP_SMOKE", undefined)
   vi.stubEnv("SOFIA_DESKTOP_DEV_URL", undefined)
+  const sockets: GlanceSocket[] = []
+  class GlanceSocket {
+    static readonly OPEN = 1
+    readonly url: string
+    readyState = 0
+    onopen?: () => void
+    onerror?: () => void
+    onclose?: () => void
+    onmessage?: (event: { data: string }) => void
+    send = vi.fn()
+    close = vi.fn()
+    constructor(url: string) {
+      this.url = url
+      sockets.push(this)
+    }
+  }
+  vi.stubGlobal("WebSocket", GlanceSocket)
+  const originalResources = Object.getOwnPropertyDescriptor(process, "resourcesPath")
+  Object.defineProperty(process, "resourcesPath", { value: home, configurable: true })
+  onTestFinished(() => {
+    if (originalResources) Object.defineProperty(process, "resourcesPath", originalResources)
+    else Reflect.deleteProperty(process, "resourcesPath")
+  })
   const daemon = {
     boot: vi.fn(), onChange: vi.fn(), setAutoStart: vi.fn(), stop: vi.fn(async () => {}),
     getState: () => ({ home, status: "running", mode: "managed", desktopUrl: "ws://localhost" }),
@@ -67,7 +90,7 @@ async function launch(trayAvailable = true, prefs: Record<string, unknown> = {},
     setIcon: vi.fn(),
   }
   const app = Object.assign(new EventEmitter(), {
-    getPath: () => home, whenReady: () => Promise.resolve(), dock, focus: vi.fn(), exit: vi.fn(),
+    isPackaged: true, getPath: () => home, whenReady: () => Promise.resolve(), dock, focus: vi.fn(), exit: vi.fn(),
     quit: vi.fn(() => {
       if (!emitCancelable(app, "before-quit").mock.calls.length) app.emit("will-quit")
     }),
@@ -80,7 +103,11 @@ async function launch(trayAvailable = true, prefs: Record<string, unknown> = {},
   })
   const globalShortcut = { register: vi.fn((_key: string, _callback: () => Promise<void>) => true), unregister: vi.fn() }
   const dialog = { showOpenDialog: vi.fn() }
-  const screen = { getPrimaryDisplay: () => ({ workArea }), getDisplayMatching: vi.fn(() => ({ workArea })) }
+  const screen = {
+    getPrimaryDisplay: () => ({ workArea }), getDisplayMatching: vi.fn(() => ({ workArea })),
+    getCursorScreenPoint: () => ({ x: 1300, y: 200 }),
+    getDisplayNearestPoint: vi.fn(() => ({ id: 2, size: { width: 1920, height: 1080 } })),
+  }
   const handlers = new Map<string, (event: { senderFrame: object }, ...args: unknown[]) => unknown>()
   const ipcMain = Object.assign(new EventEmitter(), {
     handle: (channel: string, action: (event: { senderFrame: object }, ...args: unknown[]) => unknown) => handlers.set(channel, action),
@@ -89,8 +116,10 @@ async function launch(trayAvailable = true, prefs: Record<string, unknown> = {},
   const powerMonitor = new EventEmitter()
   const appIcon = { isEmpty: () => false }
   const Menu = { buildFromTemplate: (items: MenuItem[]) => items, setApplicationMenu: vi.fn<(menu: MenuItem[]) => void>() }
+  const systemPreferences = { getMediaAccessStatus: vi.fn(() => "denied") }
+  const desktopCapturer = { getSources: vi.fn() }
   const electron = {
-    app, powerMonitor, Menu, BrowserWindow, screen, globalShortcut, dialog, ipcMain,
+    app, powerMonitor, Menu, BrowserWindow, screen, globalShortcut, dialog, ipcMain, systemPreferences, desktopCapturer,
     Tray: vi.fn(function () { return tray }),
     nativeImage: { createFromPath: (file: string) => basename(file) === "icon.png" ? appIcon : { isEmpty: () => !trayAvailable } },
     protocol: { registerSchemesAsPrivileged: vi.fn(), handle: vi.fn() },
@@ -130,7 +159,7 @@ async function launch(trayAvailable = true, prefs: Record<string, unknown> = {},
     return handlers.get("launcher:" + channel)!({ senderFrame: win.webContents.mainFrame }, ...args)
   }
   return {
-    app, appIcon, BrowserWindow, dialog, globalShortcut, invoke, ipcMain, handlers, screen, windows,
+    app, appIcon, BrowserWindow, desktopCapturer, dialog, globalShortcut, invoke, ipcMain, handlers, screen, sockets, systemPreferences, windows,
     appMenu: Menu.setApplicationMenu.mock.lastCall?.[0] ?? [], daemon, dock, home, powerMonitor, tray, win,
     trayItem: (label: string) => menuItem(tray.setContextMenu.mock.lastCall![0], label),
   }
@@ -139,6 +168,88 @@ async function launch(trayAvailable = true, prefs: Record<string, unknown> = {},
 afterEach(() => {
   vi.restoreAllMocks()
   vi.unstubAllEnvs()
+  vi.unstubAllGlobals()
+})
+
+it("opens a separate Glance socket and uses trusted launcher IPC for settings", async () => {
+  const { app, home, invoke, handlers, sockets, win, trayItem } = await launch()
+  const ws = sockets[0]!
+  expect(ws.url).toBe("ws://localhost")
+  expect(invoke("get-glance")).toMatchObject({ settings: { enabled: false, intervalMinutes: 10, blockedApps: [] }, connected: false })
+  ws.readyState = 1
+  ws.onopen!()
+  expect(ws.send.mock.calls.map(([data]) => JSON.parse(data))).toEqual([{ type: "glance_hello", available: false, intervalMinutes: 10 }])
+
+  const settings = { enabled: true, intervalMinutes: 5, blockedApps: [{ bundleId: "com.example.private", app: "私密应用" }] }
+  expect(invoke("set-glance-settings", settings)).toMatchObject({ settings, connected: true })
+  expect(JSON.parse(readFileSync(join(home, "glance.json"), "utf8"))).toEqual(settings)
+  expect(JSON.parse(ws.send.mock.lastCall![0])).toEqual({ type: "glance_hello", available: false, intervalMinutes: 5 })
+  expect(win.webContents.send).toHaveBeenCalledWith("launcher:glance-state", expect.objectContaining({ settings, connected: true }))
+  expect(() => handlers.get("launcher:glance-now")!({ senderFrame: {} })).toThrow("Launcher unavailable")
+  const quit = onceAppQuit()
+  await trayItem("退出 Sofia").click!()
+  await quit
+  expect(ws.close).toHaveBeenCalledOnce()
+
+  function onceAppQuit() {
+    return new Promise<void>(resolve => app.once("will-quit", resolve))
+  }
+})
+
+it("reconnects the Glance socket when the connection is refused without a close event", async () => {
+  const { sockets, trayItem } = await launch()
+  onTestFinished(trayItem("退出 Sofia").click!)
+  vi.useFakeTimers()
+  onTestFinished(() => { vi.useRealTimers() })
+  sockets[0]!.onerror!()
+  vi.advanceTimersByTime(1000)
+  expect(sockets).toHaveLength(2)
+  // A late close from the failed socket must not schedule a second reconnect.
+  sockets[0]!.onclose!()
+  sockets[1]!.onerror!()
+  vi.advanceTimersByTime(2000)
+  expect(sockets).toHaveLength(3)
+})
+
+it.runIf(process.platform === "darwin")("captures the display under the cursor and skips a blocked foreground app", async () => {
+  const { home, invoke, sockets, desktopCapturer, systemPreferences, screen, trayItem, win } = await launch()
+  onTestFinished(trayItem("退出 Sofia").click!)
+  const app = "测试编辑器"
+  const title = "Sofia"
+  const bundleId = "com.example.editor"
+  writeFileSync(join(home, "glance-helper"), `#!/bin/sh\nprintf '%s\\n' '${JSON.stringify({ app, title, bundleId })}'\n`, { mode: 0o755 })
+  systemPreferences.getMediaAccessStatus.mockReturnValue("granted")
+  const thumbnail = { isEmpty: () => false, toJPEG: vi.fn(() => Buffer.from([0])) }
+  desktopCapturer.getSources.mockResolvedValue([{ display_id: "1" }, { display_id: "2", thumbnail }])
+  const ws = sockets[0]!
+  ws.readyState = 1
+  ws.onopen!()
+
+  const preview = { at: expect.any(Number), source: "owner", app, title, image: "data:image/jpeg;base64,AA==" }
+  expect(await invoke("preview-glance")).toEqual(preview)
+  expect(ws.send).toHaveBeenCalledOnce()
+  expect(screen.getDisplayNearestPoint).toHaveBeenCalledWith({ x: 1300, y: 200 })
+  expect(desktopCapturer.getSources).toHaveBeenCalledWith({ types: ["screen"], thumbnailSize: { width: 1568, height: 882 } })
+  expect(thumbnail.toJPEG).toHaveBeenCalledWith(80)
+  expect(await invoke("glance-now")).toEqual(preview)
+  const image = { data: "AA==", mimeType: "image/jpeg" }
+  expect(JSON.parse(ws.send.mock.lastCall![0])).toEqual({ type: "glance", source: "owner", app, title, image, at: expect.any(Number) })
+  expect(invoke("get-glance")).toMatchObject({ lastGlance: preview })
+  expect(win.webContents.send).toHaveBeenCalledWith("launcher:glance", expect.objectContaining(preview))
+
+  invoke("set-glance-settings", { enabled: true })
+  ws.onmessage!({ data: JSON.stringify({ type: "glance_request", id: "tool" }) })
+  await vi.waitFor(() => expect(JSON.parse(ws.send.mock.lastCall![0])).toEqual({ type: "glance_result", id: "tool", app, title, image }))
+  expect(invoke("get-glance")).toMatchObject({ lastGlance: { source: "tool" } })
+
+  invoke("set-glance-settings", { enabled: false, blockedApps: [{ bundleId, app }] })
+  desktopCapturer.getSources.mockClear()
+  ws.send.mockClear()
+  const blocked = { at: expect.any(Number), source: "owner", blocked: true, app }
+  expect(await invoke("glance-now")).toEqual(blocked)
+  expect(win.webContents.send).not.toHaveBeenCalledWith("launcher:glance", expect.objectContaining(blocked))
+  expect(desktopCapturer.getSources).not.toHaveBeenCalled()
+  expect(ws.send).not.toHaveBeenCalled()
 })
 
 it("saves the window bounds and hides the window and Dock on close", async () => {

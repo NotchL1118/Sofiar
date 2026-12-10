@@ -7,12 +7,14 @@ const { builtIn, copyAvatar, listAvatars, resolveAvatarAsset } = require("./asse
 const { overlayPlacement } = require("./overlay-position.cjs")
 const { followDaemonLog } = require("./daemon-log.cjs")
 const { createDaemonManager } = require("./daemon-manager.cjs")
+const { createGlance } = require("./glance.cjs")
 const { createLocalHost } = require("./local-host.cjs")
 
 const smoke = process.env.SOFIA_DESKTOP_SMOKE === "1"
 const devUrl = process.env.SOFIA_DESKTOP_DEV_URL && new URL(process.env.SOFIA_DESKTOP_DEV_URL)
 const isMac = process.platform === "darwin"
 let win
+let glance
 let localHost
 let daemonLog
 let appIcon
@@ -368,6 +370,12 @@ function registerLauncherIpc() {
     return action(...args)
   })
   handle("get-presence", () => ({ ...desktopPresence }))
+  handle("get-glance", glance.getGlance)
+  handle("set-glance-settings", glance.setGlanceSettings)
+  handle("list-running-apps", glance.listRunningApps)
+  handle("open-screen-permission", glance.openScreenPermission)
+  handle("preview-glance", glance.previewGlance)
+  handle("glance-now", glance.glanceNow)
   handle("set-presence-mode", setPresenceMode)
   handle("update-avatar-state", updateAvatarState)
   handle("list-avatars", () => listAvatars(daemon.getState().home))
@@ -465,6 +473,7 @@ function beforeQuit(event) {
     return
   }
   isQuitting = true
+  glance?.dispose()
   overlayWin?.destroy()
   tray?.destroy()
   tray = undefined
@@ -486,6 +495,8 @@ app.whenReady().then(async () => {
   }
   daemonLog = followDaemonLog(home)
   app.once("will-quit", daemonLog.close)
+  glance = createGlance({ desktopPresence, sendWindows })
+  app.on("browser-window-focus", glance.getGlance)
   localHost = createLocalHost({ home, resourcesPath: process.resourcesPath })
   protocol.handle("sofia-asset", async ({ method, url, headers }) => {
     const origin = devUrl?.origin || (headers.get("Origin") === "file://" ? "file://" : "null")
@@ -509,9 +520,11 @@ app.whenReady().then(async () => {
   }
   if (isQuitting) return
   daemon.onChange((state) => {
+    if (!isQuitting) glance.syncDaemon(state)
     updateTray(state)
     sendWindows("launcher:state", state)
   })
+  glance.syncDaemon(daemon.getState())
   if (!smoke) desktopPresence.mode = prefs.launchMode === "last" ? prefs.lastVisibleMode : prefs.launchMode
   await createWindow()
   if (isQuitting) return

@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
-import { ArrowLeft, Blocks, Braces, Check, CircleAlert, Cpu, History, KeyRound, LayoutDashboard, Palette, Plug, Power, Settings2, UserRound, X } from "lucide-react"
+import { ArrowLeft, Blocks, Braces, Check, CircleAlert, Cpu, History, KeyRound, LayoutDashboard, Palette, Plug, Power, ScanEye, Settings2, UserRound, X } from "lucide-react"
 import { DynamicIcon, dynamicIconImports, type IconName } from "lucide-react/dynamic"
 import { Appearance, Avatar, General, type AppearanceProps } from "./AppPreferences"
 import ConfigCenter, { ConfigHeader, type ConfigPage } from "./config/ConfigCenter"
 import { useConfigEditor } from "./config/useConfigEditor"
 import { Overview } from "./Overview"
 import PanelHost from "./PanelHost"
+import { ScreenGlance } from "./ScreenGlance"
 import Timeline from "./timeline/Timeline"
 import { useAdmin } from "./useAdmin"
 
@@ -13,6 +14,7 @@ const application = [
   { id: "general", label: "常规", icon: <Settings2 size={16} /> },
   { id: "appearance", label: "外观", icon: <Palette size={16} /> },
   { id: "avatar", label: "形象", icon: <UserRound size={16} /> },
+  { id: "glance", label: "屏幕监控", icon: <ScanEye size={16} /> },
 ] as const
 const configuration = [
   { id: "providers", label: "供应商", icon: <Plug size={16} /> },
@@ -113,6 +115,9 @@ export function Settings({ page, onNavigate, active, close, launcher, presence, 
         </div>
         {page === "appearance" && <Appearance theme={theme} layout={layout} />}
         {page === "avatar" && <Avatar launcher={launcher} presence={presence} notify={notify} />}
+        {page === "glance" && (window.sofiaLauncher
+          ? <ScreenGlance api={window.sofiaLauncher} notify={notify} />
+          : <div className="app-preferences"><h1>屏幕监控</h1><p className="muted">请在 Sofia 桌面应用中使用屏幕监控。</p></div>)}
         <div hidden={!configPage}>
           <ConfigCenter page={configPage} onNavigate={onNavigate} editor={editor} running={configRunning} notify={notify} />
         </div>

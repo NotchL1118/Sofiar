@@ -40,6 +40,10 @@ _Avoid_: Canvas, viewport, sidebar
 The frameless desktop mode where the Avatar inhabits the Owner's screen directly outside the conversation window. (User-facing Chinese UI label: 桌宠模式.)
 _Avoid_: Floating window, widget, pet mode
 
+**Glance**:
+One look the companion takes at the Owner's screen to see what they are doing, taken on a schedule, at the Owner's request, or on the companion's own initiative. (User-facing Chinese settings label: 屏幕监控.)
+_Avoid_: Screenshot, capture, surveillance
+
 **Cue**:
 A physical direction from the companion to its Avatar—expressing emotion, posture, gesture, gaze, or proximity—performed either alongside speech or in silence.
 _Avoid_: Emote, animation, action tag, motion command

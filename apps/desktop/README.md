@@ -4,7 +4,7 @@
 
 ## macOS 应用
 
-在 Mac 上用 Node.js 24 或更新版本运行过 `pnpm install` 后，从仓库根目录执行以下命令。脚本使用已安装的 Electron 和 pnpm 的本地缓存，离线打包桌面窗口、daemon 和官方 Panel。
+在 Mac 上安装 Node.js 24 或更新版本和提供 `swiftc` 的 Xcode 命令行工具。运行 `pnpm install` 后，从仓库根目录执行以下命令。脚本使用已安装的 Electron 和 pnpm 的本地缓存，离线打包桌面窗口、daemon、屏幕监控助手和官方 Panel。
 
 ```sh
 pnpm --filter @sofia/desktop package
@@ -80,11 +80,22 @@ SOFIA_HOME=~/.sofia-dev SOFIA_DESKTOP_URL=ws://127.0.0.1:47999 pnpm --filter @so
 
 连接服务后，桌面窗口通过 `/api/panels` 发现已加载扩展提供的页面，按扩展加载顺序加入「陪伴与数据」。例如，人设设定可编辑与预览人设文件，Trace 轨迹可按 Room 和 Run 查看执行步骤、各阶段耗时与 Token 统计，用量统计可按时间范围查看请求数、费用、Token 和缓存命中率。开发其他 Panel 的方法见[扩展文档](../../docs/extending.md)。
 
+### 屏幕监控
+
+屏幕监控默认关闭，自动间隔默认为 10 分钟。开启前在 macOS「系统设置 → 隐私与安全性 → 屏幕与系统音频录制」授予屏幕录制权限。macOS 提示重新打开应用时，退出后再打开。桌面启动器将开关、间隔和不看名单保存在 Electron 用户目录的 `glance.json`。
+
+设置位于「设置 → 应用 → 屏幕监控」。尚未请求过权限时，页面上的「请求授权」会先试看一次，由此触发系统授权框。开启后，聊天输入框工具栏和桌宠的悬停图标中会多出「让 Sofia 看一眼屏幕」，点击后以 Owner 发言把当前屏幕发给她；每次她看到屏幕，形象上方会短暂浮现一只眼睛。
+
+截图取鼠标所在的显示器，包括同一屏幕上的 Sofia 窗口。「不看名单」按前台应用匹配，位于后台的应用仍可能出现在画面里。发送给 Sofia 的截图会作为图片保留在时间线中，设置里的「试看」只在桌面客户端预览。
+
+macOS 上，`pnpm dev` 和桌面包的 `start` 会用 `swiftc` 编译 `native/glance-helper.swift` 至 `native/build/glance-helper`。直接运行已构建的窗口时，也可手动运行 `node apps/desktop/scripts/build-glance-helper.mjs`。打包后助手位于 `Contents/Resources/glance-helper`，用于读取前台应用及窗口标题，或列出正在运行的应用。读取不到标题时返回空字符串。
+
 ## 文件布局
 
 | 路径 | 职责 |
 |---|---|
 | `main.cjs`、`preload.cjs` | Electron 窗口、macOS 菜单栏、隐藏窗口冒烟检查，以及沙箱内的 `window.sofiaLauncher` 接口 |
+| `glance.cjs`、`native/glance-helper.swift` | 屏幕监控设置、截图调度、屏幕监控连接及 macOS 前台应用查询 |
 | `daemon-manager.cjs` | 读取本地配置和 PID 锁，管理子进程的启动、重启、退出与最近 200 行输出 |
 | `daemon-log.cjs` | 读取 `daemon.log` 的最近 300 行，跟踪追加和轮转，将新增日志送到服务日志 |
 | `local-host.cjs` | 调用 daemon 与桌面扩展的接口，供窗口离线管理配置、扩展和密钥 |
@@ -132,6 +143,17 @@ SOFIA_HOME=~/.sofia-dev SOFIA_DESKTOP_URL=ws://127.0.0.1:47999 pnpm --filter @so
 | `error` | `message` | 显示行内错误提示。输入状态由 `run_state` 更新 |
 
 聊天消息的 `role` 为 `"me"` 或 `"her"`。历史页中的新会话分割线带 `role: "session"` 和 `text: "新会话"`，同样按 seq 排序和翻页。`at` 为 Unix 毫秒。`proactive` 仅出现在 `desktop_send` 发出的留言上。普通回复、旧版历史和 `user_message.item` 均可省略此字段。除握手、分页和单个请求错误外，实时消息广播给所有连接窗口。
+
+### 屏幕监控连接
+
+Electron 主进程在 daemon 运行时单独连接同一个 `/`，重连时上报 `glance_hello`。聊天窗口仍用自己的 `hello` 上报形象能力。截图使用 `image/jpeg` 和纯 base64 数据，与聊天图片共用 `maxImageChars` 限制。
+
+| 方向 | type | 字段与行为 |
+|---|---|---|
+| 主进程 → daemon | `glance_hello` | `available: boolean`、`intervalMinutes: number`。连接成功或可用性、间隔变化时上报。设置开启、权限已授予且助手存在时可用 |
+| 主进程 → daemon | `glance` | `source: "auto" \| "owner"`、`image: { data, mimeType }`、`app`、`title`、`at`。自动截图唤醒桌面回合，Owner 的截图以图片发言广播 |
+| daemon → 主进程 | `glance_request` | `id`。调用 `desktop_glance` 时发给一个可用的截图连接 |
+| 主进程 → daemon | `glance_result` | `id`、`image?: { data, mimeType }`、`app?`、`title?`、`blocked?`、`error?`。用同一个 id 回传截图、屏蔽结果或错误，15 秒未回应则超时 |
 
 ### 回复与留言
 

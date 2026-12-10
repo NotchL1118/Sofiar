@@ -1,10 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react"
-import { ArrowUp, Expand, EyeOff, GripHorizontal, MessageCircle, Moon } from "lucide-react"
+import { ArrowUp, Expand, Eye, EyeOff, GripHorizontal, MessageCircle, Moon } from "lucide-react"
 import { AvatarView, type AvatarHandle } from "./AvatarView"
 import { useCommandHints } from "./commands"
 import { useOverlayBubbleSeconds, useTheme } from "./preferences"
 import { createOverlayInteraction } from "./overlay-pointer"
+import { GlanceBlink } from "./GlanceBlink"
 import { useAvatarSession } from "./useAvatarSession"
+import { glanceNow, glanceReady, useGlanceBlink, useGlanceState } from "./useGlance"
 import type { SofiaLauncherAPI } from "./useLauncher"
 
 function scrollNewBubbleIntoView(bubble: HTMLElement | null) {
@@ -63,6 +65,8 @@ function Overlay({ session, api, presence }: {
     pointer.current?.refresh()
   }, [desktop.overlayBubbles, hasSpeech, thinking, panel, !!hints.list])
   const online = desktop.connection === "online"
+  const glance = useGlanceState(api)
+  const blink = useGlanceBlink(api)
   return <main className="overlay-app" data-engaged={engaged || menu || quick} aria-label="Sofia 桌面驻留"
     onContextMenu={event => {
       if (!pointer.current?.canOpenMenu(event.target, event.clientX, event.clientY)) return
@@ -80,6 +84,7 @@ function Overlay({ session, api, presence }: {
         theme: resolvedTheme, stageSide: "left", framing: "full", snappedEdge: presence.snappedEdge }}
       initialCue={{ emotion: presence.emotion, blush: presence.blush, posture: presence.posture }}
       lastCue={desktop.lastCue} onReady={onReady} onTouch={desktop.sendTouch} handleRef={avatar} />
+    {blink > 0 && <GlanceBlink key={blink} />}
     <div className={`overlay-speech${hasSpeech ? " overlay-ui" : ""}`} role="log" aria-label="桌宠对话"
       data-timed={bubbleSeconds > 0 || undefined} style={{ "--bubble-stay": `${bubbleSeconds}s` } as CSSProperties}>
       {!presence.dnd && desktop.overlayBubbles.map(bubble =>
@@ -122,6 +127,8 @@ function Overlay({ session, api, presence }: {
         onLostPointerCapture={event => pointer.current?.drag(event, "end")}><GripHorizontal /></button>
       <button type="button" className="icon-button" title="快速回复" aria-label="快速回复" aria-expanded={quick}
         onClick={() => { if (quick) setPanel(null); else focusQuick() }}><MessageCircle /></button>
+      {glance?.settings.enabled && <button type="button" className="icon-button" title={glanceReady(glance) ? "让 Sofia 看一眼屏幕" : "屏幕监控未就绪"}
+        aria-label="让 Sofia 看一眼屏幕" disabled={!glanceReady(glance)} onClick={() => glanceNow(api, desktop.reportError)}><Eye /></button>}
       <button type="button" className="icon-button" title="打开聊天窗口" aria-label="打开聊天窗口" onClick={restore}><Expand /></button>
     </div>
   </main>

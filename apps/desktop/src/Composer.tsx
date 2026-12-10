@@ -1,5 +1,5 @@
 import { useRef, useState } from "react"
-import { ArrowUp, ImagePlus, LoaderCircle, MessageSquarePlus, Square, X } from "lucide-react"
+import { ArrowUp, Eye, ImagePlus, LoaderCircle, MessageSquarePlus, Square, X } from "lucide-react"
 import { useCommandHints } from "./commands"
 import { imageUrl, MAX_IMAGES, prepareImage } from "./images"
 import type { ChatImage } from "./protocol"
@@ -45,9 +45,11 @@ interface ComposerProps {
   stop: () => void
   newSession: () => void
   preview: (image: ChatImage) => void
+  /** Present while screen Glances are switched on; `look` is undefined until one can be taken. */
+  glance?: { look?: () => void }
 }
 
-export function Composer({ uploads, connected, active, say, stop, newSession, preview }: ComposerProps) {
+export function Composer({ uploads, connected, active, say, stop, newSession, preview, glance }: ComposerProps) {
   const [draft, setDraft] = useState("")
   const hints = useCommandHints(draft, setDraft)
   const textarea = useRef<HTMLTextAreaElement>(null)
@@ -95,6 +97,8 @@ export function Composer({ uploads, connected, active, say, stop, newSession, pr
         <div className="composer-tools">
           <ToolButton className="icon-button" tip="添加图片" aria-label="添加图片" onClick={() => picker.current?.click()}><ImagePlus size={17} /></ToolButton>
           <ToolButton className="icon-button" tip={connected ? "开启新会话" : "连接后可开启新会话"} aria-label="开启新会话" disabled={!connected} onClick={newSession}><MessageSquarePlus size={17} /></ToolButton>
+          {glance && <ToolButton className="icon-button" tip={glance.look ? "让 Sofia 看一眼屏幕" : "屏幕监控未就绪"} aria-label="让 Sofia 看一眼屏幕"
+            disabled={!glance.look} onClick={glance.look}><Eye size={17} /></ToolButton>}
         </div>
         <span className="composer-hint">Enter 发送 · Shift + Enter 换行</span>
         {active

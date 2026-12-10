@@ -7,6 +7,7 @@ import { createServer } from "vite"
 
 const desktop = resolve(import.meta.dirname, "..")
 const home = resolve(process.env.SOFIA_HOME || join(homedir(), ".sofia-dev"))
+await import("./build-glance-helper.mjs")
 const server = await createServer({ root: desktop, server: { host: "127.0.0.1" } })
 try {
   await server.listen()

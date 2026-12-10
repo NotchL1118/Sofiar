@@ -4,7 +4,7 @@
 import { randomUUID } from "node:crypto"
 import { createServer, type IncomingMessage } from "node:http"
 import type { AddressInfo } from "node:net"
-import { defineExtension, type RunInfo, type Signal } from "@sofia/core"
+import { defineExtension, formatTime, type RunInfo, type Signal } from "@sofia/core"
 import { type WebSocket, WebSocketServer } from "ws"
 import {
   AVATAR_DISTANCES, AVATAR_GAZES, PRESENCE_MODES, TOUCH_KINDS, TOUCH_ZONES,
@@ -24,6 +24,7 @@ export { listSecrets, updateSecrets } from "./home-files.ts"
 
 const STREAM_SKIPPED = new Set(["message_update", "tool_execution_update"])
 const NO_CAPABILITIES: AvatarCapabilities = { emotions: [], postures: [], gestures: [] }
+const DEFAULT_GLANCE_PROMPT = "这是 Owner 此刻的屏幕（前台：{app} — {title}）。如果看到值得陪 Owner 聊两句、关心或吐槽的事就自然开口；Owner 在专注或没什么特别的，就只回复 [[NO_REPLY]]，不必每次都评论。"
 
 export interface DesktopConfig {
   /** 默认 47822 */
@@ -34,7 +35,11 @@ export interface DesktopConfig {
   maxImageChars?: number
   pacing?: DesktopPacing
   touchCooldownMs?: number
+  glancePrompt?: string
 }
+
+type GlanceResult = { type: "glance_result"; id?: unknown; image?: unknown; app?: unknown; title?: unknown; blocked?: unknown; error?: unknown }
+type ChatImage = NonNullable<DesktopChatItem["images"]>[number]
 
 type ClientMessage =
   | { type: "hello"; capabilities?: { emotions?: unknown; postures?: unknown; gestures?: unknown }; presence?: unknown; historyLimit?: unknown }
@@ -42,13 +47,16 @@ type ClientMessage =
   | { type: "touch"; zone?: unknown; kind?: unknown; count?: unknown }
   | { type: "history"; beforeSeq?: unknown; limit?: unknown }
   | { type: "say"; text?: unknown; images?: unknown; clientId?: unknown }
+  | { type: "glance_hello"; available?: unknown; intervalMinutes?: unknown }
+  | { type: "glance"; source?: unknown; image?: unknown; app?: unknown; title?: unknown; at?: unknown }
+  | GlanceResult
   | { type: "stop" }
   | { type: "new_session" }
 
 type ActiveRun = {
   id: string
   status: "thinking" | "speaking"
-  desktopSignal?: "owner" | "touch"
+  desktopSignal?: "owner" | "internal"
   spokeInRun: boolean
   stopped: boolean
 }
@@ -75,6 +83,7 @@ export default defineExtension<DesktopConfig>({
       port: { type: "number", description: "桌面 HTTP 和 WebSocket 端口，默认 47822" },
       allowedOrigins: { type: "array", items: { type: "string" }, description: "额外允许连接的网页来源" },
       maxImageChars: { type: "number" },
+      glancePrompt: { type: "string", default: DEFAULT_GLANCE_PROMPT, description: "自动看屏幕的提示词，支持 {app}、{title}、{time}" },
       touchCooldownMs: { type: "number", minimum: 0, default: 45_000, description: "触碰唤醒的最短间隔（毫秒）" },
       pacing: {
         type: "object", description: "连续发送桌面气泡时的停顿",
@@ -95,7 +104,9 @@ export default defineExtension<DesktopConfig>({
     const server = createServer()
     const chat = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 * 1024 })
     const events = new WebSocketServer({ noServer: true })
-    const clients = chat.clients
+    const clients = new Set<WebSocket>()
+    const glanceProviders = new Map<WebSocket, { available: boolean; intervalMinutes: number }>()
+    const pendingGlances = new Map<string, { ws: WebSocket; resolve(result: GlanceResult): void; reject(error: Error): void }>()
     const perception = new DesktopPerception()
     const { presence } = perception
     let lastTouchWakeAt = -Infinity
@@ -194,7 +205,7 @@ export default defineExtension<DesktopConfig>({
           if (e.message.role === "signal") {
             const { source } = e.message.signal
             if (source.kind === "room" && source.room.id === ROOM.id) run.desktopSignal = "owner"
-            else if (source.kind === "internal" && source.from === "desktop") run.desktopSignal ??= "touch"
+            else if (source.kind === "internal" && source.from === "desktop") run.desktopSignal ??= "internal"
           }
           break
         case "turn_start":
@@ -252,13 +263,16 @@ export default defineExtension<DesktopConfig>({
 
     // 最近一次 hello 提供形象能力。最后一个窗口断开时只撤销形象工具。
     let act: ReturnType<typeof sofia.registerTool> | undefined
+    let glance: ReturnType<typeof sofia.registerTool> | undefined
     let capabilityLines: string[] = []
+    let glanceLines: string[] = []
     sofia.registerSection("channel:desktop", () => [
       "# 桌面",
       "Owner 的电脑上有你的桌面窗口，对应 Room 是 desktop:direct:main。",
       "在桌面聊天时，想连续发多条消息，在两条之间空一行即可，每一段会单独发成一条气泡。围栏代码块里的空行会保留在代码中。",
       `用 ${send.name}({ messages: ["第一条", "第二条"] }) 可以向 Owner 的桌面窗口依次留言，每次最多 10 条。窗口暂未打开时，Owner 下次打开也能看到。`,
       ...capabilityLines,
+      ...glanceLines,
     ].join("\n"))
 
     function setCapabilities(next: AvatarCapabilities): void {
@@ -299,6 +313,69 @@ export default defineExtension<DesktopConfig>({
         `脸红：blush 或 no_blush；视线：gaze=${AVATAR_GAZES.join("|")}；距离：distance=${AVATAR_DISTANCES.join("|")}。`,
         `只想用身体语言回应，或在关注其他 Room 时想让桌面形象演出，可以调用 ${act.name}，然后只回复 [[NO_REPLY]]。`,
       ]
+    }
+
+    function availableGlanceProvider() {
+      return [...glanceProviders].find(([ws, provider]) => provider.available && ws.readyState === ws.OPEN)
+    }
+
+    function updateGlanceTool(): void {
+      const provider = availableGlanceProvider()
+      if (!provider) {
+        glance?.unregister()
+        glance = undefined
+        glanceLines = []
+        return
+      }
+      glance ??= sofia.registerTool({
+        name: "glance",
+        label: "看一眼屏幕",
+        description: "看一眼 Owner 此刻的屏幕（鼠标所在的显示器）。",
+        parameters: { type: "object", properties: {}, additionalProperties: false },
+        execute: async (_id, _params, signal) => {
+          const provider = availableGlanceProvider()
+          if (!provider) throw new Error("没有可用的屏幕监控连接")
+          signal?.throwIfAborted()
+          const [ws] = provider
+          const id = randomUUID()
+          const result = Promise.withResolvers<GlanceResult>()
+          const abort = () => result.reject(signal!.reason)
+          const timeout = setTimeout(() => result.reject(new Error("看屏幕请求超时")), 15_000)
+          pendingGlances.set(id, { ws, resolve: result.resolve, reject: result.reject })
+          signal?.addEventListener("abort", abort, { once: true })
+          try {
+            ws.send(JSON.stringify({ type: "glance_request", id }))
+            const content = readGlanceResult(await result.promise)
+            return { content, details: undefined }
+          } finally {
+            clearTimeout(timeout)
+            pendingGlances.delete(id)
+            signal?.removeEventListener("abort", abort)
+          }
+        },
+      })
+      const [, { intervalMinutes }] = provider
+      glanceLines = [
+        `Owner 开启了屏幕感知：桌面客户端大约每 ${intervalMinutes} 分钟会把 Owner 当前的屏幕发给你；你也可以用 ${glance.name} 主动看一眼。`,
+      ]
+    }
+
+    function readImage(image: unknown): ChatImage | undefined {
+      const { data, mimeType } = (image ?? {}) as { data?: unknown; mimeType?: unknown }
+      if (typeof data === "string" && typeof mimeType === "string" && /^image\//.test(mimeType) && data.length <= maxImage) {
+        return { data, mimeType }
+      }
+    }
+
+    function readGlanceResult({ image, app, title, blocked, error }: GlanceResult): Signal["content"] {
+      if (typeof error === "string") throw new Error(error)
+      if (blocked === true) {
+        const frontmost = typeof app === "string" ? `前台应用「${app}」` : "前台应用"
+        return [{ type: "text", text: `${frontmost}在 Owner 的不看名单里，没有截图。` }]
+      }
+      const screenshot = readImage(image)
+      if (!screenshot || typeof app !== "string" || typeof title !== "string") throw new Error("屏幕监控客户端返回了无效的截图")
+      return [{ type: "text", text: `前台：${app} — ${title}` }, { type: "image", ...screenshot }]
     }
 
     sofia.on("context", ({ messages }) => {
@@ -363,6 +440,30 @@ export default defineExtension<DesktopConfig>({
       if (typeof p.dnd === "boolean") presence.dnd = p.dnd
     }
 
+    function say(text: string, images: ChatImage[], clientId?: string, at = Date.now(), extraNote?: string): void {
+      if (!text && images.length === 0) return
+      const id = randomUUID()
+      const item: DesktopChatItem = { seq: 0, id, role: "me", text, ...(images.length ? { images } : {}), at }
+      broadcast({ type: "user_message", item, ...(clientId !== undefined ? { clientId } : {}) })
+      const content: Signal["content"] = []
+      if (text) content.push({ type: "text", text })
+      for (const image of images) content.push({ type: "image", ...image })
+      // sender 恒为 Owner，握手时已检查本机 Host 与 Origin。
+      const notes = clients.size ? [`桌面形象：${perception.describe(at, true)}`] : []
+      if (extraNote) notes.push(extraNote)
+      sofia.signal({
+        id, at, source: { kind: "room", room: ROOM, sender: { id: "owner", name: "Owner", isOwner: true } },
+        priority: "high", content, notes: notes.length ? notes : undefined,
+      })
+    }
+
+    function removeChatWindow(ws: WebSocket): void {
+      if (clients.delete(ws) && clients.size === 0) {
+        queue.flush()
+        setCapabilities(NO_CAPABILITIES)
+      }
+    }
+
     function onMessage(ws: WebSocket, raw: string): void {
       let message: ClientMessage
       try {
@@ -405,30 +506,41 @@ export default defineExtension<DesktopConfig>({
           return sendHistory(ws, historyLimit(message.limit), beforeSeq)
         }
         case "say": {
-          const images: NonNullable<DesktopChatItem["images"]> = []
           const text = typeof message.text === "string" ? message.text.trim() : ""
           const attachments = Array.isArray(message.images) ? message.images.slice(0, 8) : []
           if (text === "/new" && !attachments.length) return sofia.newSession("desktop /new")
+          const images: ChatImage[] = []
           for (const image of attachments) {
-            const { data, mimeType } = (image ?? {}) as { data?: unknown; mimeType?: unknown }
-            if (typeof data === "string" && typeof mimeType === "string" && /^image\//.test(mimeType) && data.length <= maxImage) {
-              images.push({ data, mimeType })
-            }
+            const parsed = readImage(image)
+            if (parsed) images.push(parsed)
           }
-          if (!text && images.length === 0) return
-          const id = randomUUID()
-          const at = Date.now()
-          const item: DesktopChatItem = { seq: 0, id, role: "me", text, ...(images.length ? { images } : {}), at }
-          broadcast({ type: "user_message", item, ...(typeof message.clientId === "string" ? { clientId: message.clientId } : {}) })
-          const content: Signal["content"] = []
-          if (text) content.push({ type: "text", text })
-          for (const image of images) content.push({ type: "image", ...image })
-          // sender 恒为 Owner，握手时已检查本机 Host 与 Origin。
-          const note = clients.size ? `桌面形象：${perception.describe(at, true)}` : undefined
+          return say(text, images, typeof message.clientId === "string" ? message.clientId : undefined)
+        }
+        case "glance_hello": {
+          const { available, intervalMinutes } = message
+          if (typeof available !== "boolean" || typeof intervalMinutes !== "number" || !Number.isFinite(intervalMinutes) || intervalMinutes <= 0) return
+          removeChatWindow(ws)
+          glanceProviders.set(ws, { available, intervalMinutes })
+          return updateGlanceTool()
+        }
+        case "glance": {
+          const { source, app, title, at } = message
+          const image = readImage(message.image)
+          if (!image || typeof app !== "string" || typeof title !== "string" || typeof at !== "number" || !Number.isFinite(at)) return
+          if (source === "owner") return say("", [image], undefined, at, `Owner 请你看一眼屏幕（前台：${app} — ${title}）`)
+          if (source !== "auto") return
+          const values = { app, title, time: formatTime(at) }
+          const prompt = (config.glancePrompt ?? DEFAULT_GLANCE_PROMPT).replace(/\{(app|title|time)\}/g, (_, key: keyof typeof values) => values[key])
           sofia.signal({
-            id, at, source: { kind: "room", room: ROOM, sender: { id: "owner", name: "Owner", isOwner: true } },
-            priority: "high", content, notes: note ? [note] : undefined,
+            at, source: { kind: "internal", from: "desktop", room: ROOM }, priority: "low",
+            content: [{ type: "text", text: prompt }, { type: "image", ...image }],
           })
+          return
+        }
+        case "glance_result": {
+          if (typeof message.id !== "string") return
+          const request = pendingGlances.get(message.id)
+          if (request?.ws === ws) request.resolve(message)
           return
         }
         case "new_session":
@@ -465,6 +577,7 @@ export default defineExtension<DesktopConfig>({
       })
     })
     chat.on("connection", (ws) => {
+      clients.add(ws)
       ws.on("message", (data, isBinary) => {
         if (isBinary) return
         try {
@@ -475,9 +588,10 @@ export default defineExtension<DesktopConfig>({
         }
       })
       ws.on("close", () => {
-        if (clients.size === 0) {
-          queue.flush()
-          setCapabilities(NO_CAPABILITIES)
+        removeChatWindow(ws)
+        if (glanceProviders.delete(ws)) updateGlanceTool()
+        for (const request of pendingGlances.values()) {
+          if (request.ws === ws) request.reject(new Error("屏幕监控连接已断开"))
         }
       })
     })
