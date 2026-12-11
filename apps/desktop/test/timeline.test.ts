@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { filterEntries, groupEntries, isQuietRun, mergeEntries, pairTools, summaryOf, type TimelineEntry } from "../src/timeline/records"
+import { assistantMetaOf, filterEntries, formatUsage, groupEntries, indexRunModels, isQuietRun, mergeEntries, pairTools, summaryOf, type TimelineEntry } from "../src/timeline/records"
 
 function entry(seq: number, type: string, runId?: string, data: unknown = {}): TimelineEntry {
   return { seq, id: "id-" + seq, at: seq * 1000, runId, type, data }
@@ -94,5 +94,64 @@ describe("Timeline filtering", () => {
     expect(isQuietRun([signal, quiet([{ type: "toolCall", name: "read" }])])).toBe(false)
     expect(isQuietRun([signal, quiet([], "aborted")])).toBe(false)
     expect(isQuietRun([signal, quiet(), compaction])).toBe(false)
+  })
+})
+
+describe("Timeline model and request metadata", () => {
+  it("extracts available assistant request metadata and skips missing fields", () => {
+    const full = entry(10, "assistant", "r1", {
+      provider: "anthropic",
+      model: "claude-sonnet-4-5",
+      responseModel: "claude-sonnet-4-5-20250929",
+      api: "anthropic-messages",
+      thinkingLevel: "medium",
+      providerThinkingLevel: "high",
+      stopReason: "stop",
+      durationMs: 2450,
+      usage: { input: 1200, output: 300, cacheRead: 800, cacheWrite: 0, totalTokens: 2300, cost: { total: 0.0123 } },
+    })
+    const meta = assistantMetaOf(full)
+    expect(meta).toEqual({
+      model: "anthropic / claude-sonnet-4-5 (claude-sonnet-4-5-20250929)",
+      api: "anthropic-messages",
+      thinking: "medium (high)",
+      stopReason: "stop",
+      durationMs: 2450,
+      usage: { input: 1200, output: 300, cacheRead: 800, cacheWrite: 0, total: 2300, cost: 0.0123 },
+    })
+    expect(formatUsage(meta!.usage!)).toBe("2,300 tok（输入 1,200 · 输出 300 · 缓存读 800） · $0.0123")
+
+    const minimal = entry(11, "assistant", "r2", {
+      provider: "openai",
+      model: "gpt-5",
+      responseModel: "gpt-5",
+      thinkingLevel: "off",
+      providerThinkingLevel: "off",
+    })
+    expect(assistantMetaOf(minimal)).toEqual({
+      model: "openai / gpt-5",
+      api: undefined,
+      thinking: "off",
+      stopReason: undefined,
+      durationMs: undefined,
+      usage: undefined,
+    })
+
+    expect(assistantMetaOf(entry(12, "assistant", "r3", { content: "hi" }))).toBeUndefined()
+    expect(assistantMetaOf(entry(13, "signal", "r1", { model: "ignored" }))).toBeUndefined()
+  })
+
+  it("indexes each Run's model labels from its assistant entries without duplicates", () => {
+    const entries = [
+      entry(1, "signal", "r1"),
+      entry(2, "assistant", "r1", { provider: "anthropic", model: "claude-sonnet-4-5" }),
+      entry(3, "assistant", "r1", { provider: "anthropic", model: "claude-sonnet-4-5" }),
+      entry(4, "signal", "r2"),
+      entry(5, "assistant", "r3", { model: "local-llama" }),
+    ]
+    const models = indexRunModels(entries)
+    expect(models.get("r1")).toBe("anthropic / claude-sonnet-4-5")
+    expect(models.has("r2")).toBe(false)
+    expect(models.get("r3")).toBe("local-llama")
   })
 })

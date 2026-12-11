@@ -22,6 +22,8 @@ import {
   buildTrajectory,
   formatCost,
   formatDuration,
+  formatModel,
+  formatThinking,
   formatTokens,
   groupRunsByDay,
   matchesStepQuery,
@@ -351,10 +353,22 @@ function StepInspector({ step, onClose }: { step: TrajectoryStep; onClose: () =>
                   <dd className="mono">{step.toolName}</dd>
                 </div>
               )}
-              {step.model && (
+              {(step.model || step.provider) && (
                 <div>
                   <dt>模型</dt>
-                  <dd className="mono">{step.model}</dd>
+                  <dd className="mono">{formatModel(step.provider, step.model, step.responseModel)}</dd>
+                </div>
+              )}
+              {step.api && (
+                <div>
+                  <dt>API</dt>
+                  <dd className="mono">{step.api}</dd>
+                </div>
+              )}
+              {(step.thinkingLevel || step.providerThinkingLevel) && (
+                <div>
+                  <dt>思考等级</dt>
+                  <dd className="mono">{formatThinking(step.thinkingLevel, step.providerThinkingLevel)}</dd>
                 </div>
               )}
               {step.ext && (

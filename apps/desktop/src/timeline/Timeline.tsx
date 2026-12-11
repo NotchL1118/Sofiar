@@ -5,7 +5,7 @@ import { CalendarClock, ChevronDown, ChevronUp, Clock3, FileClock, GalleryVertic
 import { EntryBody, Tag, TimelineHttpUrl, typeLabels, when, type PreviewImage } from "./Entry"
 import { useTimeline } from "./useTimeline"
 import {
-  duration, filterEntries, groupEntries, isQuietRun, json, pairTools, roomOf, summaryOf,
+  assistantMetaOf, duration, filterEntries, formatUsage, groupEntries, indexRunModels, isQuietRun, json, pairTools, roomOf, summaryOf,
   type RunMeta, type TimelineEntry, type TimelineMeta, type ToolIndex,
 } from "./records"
 import "./timeline.css"
@@ -80,11 +80,13 @@ const Cards = memo(function Cards({ entries, visible, meta, tools, onPreview }: 
   })}</div>
 })
 
-const Inspector = memo(function Inspector({ entries, meta, tools, onPreview }: TimelineViewProps) {
+const Inspector = memo(function Inspector({ entries, meta, tools, runModels, onPreview }: TimelineViewProps & { runModels: Map<string, string> }) {
   const [selectedSeq, setSelectedSeq] = useState<number | null>(null)
   const list = useRef<HTMLDivElement>(null)
   const selected = entries.find(entry => entry.seq === selectedSeq) ?? entries.at(-1)!
   const run = selected.runId ? meta.runs[selected.runId] : undefined
+  const assistantMeta = assistantMetaOf(selected)
+  const model = assistantMeta?.model ?? (selected.runId ? runModels.get(selected.runId) : undefined)
   useEffect(() => {
     const pane = list.current
     const row = pane?.querySelector("tr.active")
@@ -117,6 +119,12 @@ const Inspector = memo(function Inspector({ entries, meta, tools, onPreview }: T
             {run.endedAt !== undefined && <><dt>结束时间</dt><dd>{when(run.endedAt, true)} · {duration(run.endedAt - run.startedAt)}</dd></>}</>}
           {run?.focusRoom && <><dt>Focus Room</dt><dd>{run.focusRoom}</dd></>}
           {selected.room && <><dt>Room</dt><dd>{selected.room}</dd></>}
+          {model && <><dt>模型</dt><dd>{model}</dd></>}
+          {assistantMeta?.api && <><dt>API</dt><dd>{assistantMeta.api}</dd></>}
+          {assistantMeta?.thinking && <><dt>思考等级</dt><dd>{assistantMeta.thinking}</dd></>}
+          {assistantMeta?.stopReason && <><dt>结束原因</dt><dd>{assistantMeta.stopReason}</dd></>}
+          {assistantMeta?.durationMs !== undefined && <><dt>请求耗时</dt><dd>{duration(assistantMeta.durationMs)}</dd></>}
+          {assistantMeta?.usage && <><dt>Token 用量</dt><dd>{formatUsage(assistantMeta.usage)}</dd></>}
         </dl>
         <div className="tl-detail-entry"><EntryBody entry={selected} tools={tools} inspect onPreview={onPreview} /></div>
         <details className="tl-raw"><summary><ChevronDown size={14} />原始 JSON</summary><pre>{json(selected)}</pre></details>
@@ -139,6 +147,7 @@ export default function Timeline({ httpUrl, eventVersion }: { httpUrl: string; e
   }, [])
   const { entries, meta, canLoadOlder, loading, error, hasEvents, refresh, older } = useTimeline(httpUrl, room, eventVersion)
   const tools = useMemo(() => pairTools(entries), [entries])
+  const runModels = useMemo(() => indexRunModels(entries), [entries])
   const filtered = useMemo(() =>
     filterEntries(entries, { room, query, types: selectedTypes, showSystem }, meta.runs),
   [entries, room, query, selectedTypes, showSystem, meta.runs])
@@ -174,7 +183,7 @@ export default function Timeline({ httpUrl, eventVersion }: { httpUrl: string; e
     </div>
     <TimelineHttpUrl.Provider value={httpUrl}>{filtered.length ? (view === "cards"
       ? <Cards entries={entries} visible={filtered} meta={meta} tools={tools} onPreview={openPreview} />
-      : <Inspector entries={filtered} meta={meta} tools={tools} onPreview={openPreview} />)
+      : <Inspector entries={filtered} meta={meta} tools={tools} runModels={runModels} onPreview={openPreview} />)
       : <div className="panel tl-empty"><FileClock size={30} /><h2>{loading === "first" ? "正在读取时间线…" : entries.length ? "没有符合筛选条件的记录" : error ? "暂时无法显示记录" : "暂无时间线记录"}</h2>
         {entries.length > 0 && <button className="btn" onClick={() => { setQuery(""); setTypes([]); setRoom(""); setShowSystem(true) }}>显示全部记录</button>}
       </div>}</TimelineHttpUrl.Provider>

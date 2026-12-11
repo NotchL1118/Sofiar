@@ -76,6 +76,15 @@ it("recordPayloads: false 时仅记录元信息，不含消息与工具内容", 
   expect(JSON.parse(rows.find((r) => r.kind === "signal_received").data)).toMatchObject({ sender: "阿洋", isOwner: true, chars: 6 })
   const extLlm = JSON.parse(rows.filter((r) => r.kind === "llm_request")[2].data)
   expect(extLlm.message).toBeUndefined()
+  expect(extLlm.provider).toBeTruthy()
+  expect(extLlm.api).toBeTruthy()
+  const assistantEnd = JSON.parse(rows.find((r) => r.kind === "message_end" && JSON.parse(r.data).role === "assistant").data)
+  expect(assistantEnd).toMatchObject({
+    role: "assistant",
+    provider: expect.any(String),
+    api: expect.any(String),
+    thinkingLevel: expect.any(String),
+  })
   expect(JSON.stringify(rows)).not.toContain("秘密")
 })
 

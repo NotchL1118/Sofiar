@@ -60,3 +60,47 @@ it("相邻图片归为一组，空图片显示占位符并保留序号", () => {
   expect(images).toHaveLength(1)
   expect(images[0]).toContain(`src="${httpUrl}/api/timeline/30/images/1"`)
 })
+
+it("明细检查视图右侧展示 Sofia 回复的模型与请求明细，并在同 Run 的其他条目上显示 Run 模型", () => {
+  const storage = { getItem: vi.fn((key: string) => (key === "sofia.timeline.view" ? "inspector" : null)), setItem: vi.fn() }
+  vi.stubGlobal("localStorage", storage)
+  try {
+    const sig = entry(1, "signal", { source: { kind: "internal", from: "desktop" }, content: "ping" })
+    const reply = entry(2, "assistant", {
+      provider: "anthropic",
+      model: "claude-sonnet-4-5",
+      api: "anthropic-messages",
+      thinkingLevel: "high",
+      stopReason: "stop",
+      durationMs: 1200,
+      usage: { input: 100, output: 50, cacheRead: 0, cacheWrite: 0, totalTokens: 150, cost: { total: 0.002 } },
+      content: [{ type: "text", text: "pong" }],
+    })
+
+    // Default selected entry is the last one (reply #2)
+    vi.spyOn(timeline, "useTimeline").mockReturnValueOnce({
+      entries: [sig, reply], meta: { rooms: [], runs: { run: { id: "run", startedAt: 1000, endedAt: 2200, status: "ok" } } },
+      canLoadOlder: false, loading: null, error: "", hasEvents: false, refresh: vi.fn(), older: vi.fn(),
+    })
+    const replyHtml = renderToStaticMarkup(<Timeline httpUrl={httpUrl} eventVersion={0} />)
+    expect(replyHtml).toContain("<dt>模型</dt><dd>anthropic / claude-sonnet-4-5</dd>")
+    expect(replyHtml).toContain("<dt>API</dt><dd>anthropic-messages</dd>")
+    expect(replyHtml).toContain("<dt>思考等级</dt><dd>high</dd>")
+    expect(replyHtml).toContain("<dt>结束原因</dt><dd>stop</dd>")
+    expect(replyHtml).toContain("<dt>请求耗时</dt><dd>1.2 s</dd>")
+    expect(replyHtml).toContain("<dt>Token 用量</dt><dd>150 tok（输入 100 · 输出 50） · $0.0020</dd>")
+
+    // When only signal #1 is last in entries (e.g. a signal after an assistant in the same Run), it still shows the Run model without assistant-only fields
+    const followUpSig = entry(3, "signal", { source: { kind: "internal", from: "desktop" }, content: "next" })
+    vi.spyOn(timeline, "useTimeline").mockReturnValueOnce({
+      entries: [sig, reply, followUpSig], meta: { rooms: [], runs: { run: { id: "run", startedAt: 1000 } } },
+      canLoadOlder: false, loading: null, error: "", hasEvents: false, refresh: vi.fn(), older: vi.fn(),
+    })
+    const signalHtml = renderToStaticMarkup(<Timeline httpUrl={httpUrl} eventVersion={0} />)
+    expect(signalHtml).toContain("<dt>模型</dt><dd>anthropic / claude-sonnet-4-5</dd>")
+    expect(signalHtml).not.toContain("<dt>思考等级</dt>")
+    expect(signalHtml).not.toContain("<dt>Token 用量</dt>")
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})

@@ -37,6 +37,11 @@ function brief(message: any): Record<string, unknown> {
     return {
       role: "assistant",
       model: message.model,
+      ...(message.provider ? { provider: message.provider } : {}),
+      ...(message.responseModel ? { responseModel: message.responseModel } : {}),
+      ...(message.api ? { api: message.api } : {}),
+      ...(message.thinkingLevel ? { thinkingLevel: message.thinkingLevel } : {}),
+      ...(message.providerThinkingLevel ? { providerThinkingLevel: message.providerThinkingLevel } : {}),
       stopReason: message.stopReason,
       ...(message.errorMessage ? { error: message.errorMessage } : {}),
       chars: textChars(message.content),
@@ -96,7 +101,14 @@ function toRow(e: any, payloads: boolean): Row {
       return { ms: e.durationMs, data: { toolCallId: e.toolCallId, toolName: e.toolName, isError: e.isError, ...(payloads ? { result: e.result } : {}) } }
     case "llm_request": {
       const { ext, ms, message, ...data } = rest
-      return { ext, ms, data: payloads && message ? { ...data, message } : data }
+      const meta = message ? {
+        ...(message.provider && !data.provider ? { provider: message.provider } : {}),
+        ...(message.responseModel ? { responseModel: message.responseModel } : {}),
+        ...(message.api ? { api: message.api } : {}),
+        ...(message.thinkingLevel ? { thinkingLevel: message.thinkingLevel } : {}),
+        ...(message.providerThinkingLevel ? { providerThinkingLevel: message.providerThinkingLevel } : {}),
+      } : undefined
+      return { ext, ms, data: payloads && message ? { ...data, message } : { ...data, ...meta } }
     }
     default: {
       const { ext, ms, ...data } = rest

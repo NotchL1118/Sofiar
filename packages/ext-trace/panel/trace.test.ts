@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest"
-import { buildTrajectory, groupRunsByDay, recentRuns, type TraceRow } from "./trajectory"
+import { buildTrajectory, formatModel, formatThinking, groupRunsByDay, matchesStepQuery, recentRuns, type TraceRow } from "./trajectory"
 
 function row(seq: number, kind: string, partial: Partial<TraceRow> = {}): TraceRow {
   return {
@@ -63,7 +63,12 @@ describe("trace trajectory builder", () => {
         data: {
           message: {
             role: "assistant",
+            provider: "deepseek",
             model: "deepseek-v4",
+            responseModel: "deepseek-v4-0324",
+            api: "openai-completions",
+            thinkingLevel: "high",
+            providerThinkingLevel: "xhigh",
             stopReason: "toolUse",
             durationMs: 480,
             content: [
@@ -118,7 +123,21 @@ describe("trace trajectory builder", () => {
     expect(assistant.thinking).toBe("先查一下硬件")
     expect(assistant.contextWindow).toBe(100000)
     expect(assistant.usage?.cacheRead).toBe(700)
-    expect(assistant).toMatchObject({ at: 1501, startAt: 1021, ms: 480 })
+    expect(assistant).toMatchObject({
+      at: 1501,
+      startAt: 1021,
+      ms: 480,
+      provider: "deepseek",
+      model: "deepseek-v4",
+      responseModel: "deepseek-v4-0324",
+      api: "openai-completions",
+      thinkingLevel: "high",
+      providerThinkingLevel: "xhigh",
+    })
+    expect(formatModel(assistant.provider, assistant.model, assistant.responseModel)).toBe("deepseek / deepseek-v4 (deepseek-v4-0324)")
+    expect(formatThinking(assistant.thinkingLevel, assistant.providerThinkingLevel)).toBe("high (xhigh)")
+    expect(matchesStepQuery(assistant, "xhigh")).toBe(true)
+    expect(matchesStepQuery(assistant, "deepseek")).toBe(true)
 
     const tool = t.steps[2]!
     expect(tool.ms).toBe(30)

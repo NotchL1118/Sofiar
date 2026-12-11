@@ -67,6 +67,11 @@ export interface TrajectoryStep {
   secondary: boolean
   ext?: string | null
   model?: string
+  provider?: string
+  responseModel?: string
+  api?: string
+  thinkingLevel?: string
+  providerThinkingLevel?: string
   stopReason?: string
   usage?: LlmUsage
   contextWindow?: number
@@ -169,6 +174,10 @@ function oneLine(text: string, max = 140): string {
 
 function measuredMs(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null
+}
+
+function nonEmptyString(value: unknown): string | undefined {
+  return typeof value === "string" && value ? value : undefined
 }
 
 function extractText(content: unknown): string {
@@ -446,6 +455,11 @@ export function buildTrajectory(rows: TraceRow[]): RunTrajectory {
         const ms = measuredMs(row.ms) ?? measuredMs(msg.durationMs)
         const startAt = row.at - (ms ?? 0)
         const isError = msg.stopReason === "error" || Boolean(msg.errorMessage || d.error)
+        const provider = nonEmptyString(msg.provider)
+        const responseModel = nonEmptyString(msg.responseModel)
+        const api = nonEmptyString(msg.api)
+        const thinkingLevel = nonEmptyString(msg.thinkingLevel)
+        const providerThinkingLevel = nonEmptyString(msg.providerThinkingLevel)
         const preview =
           text ? oneLine(text, 140)
             : thinking ? oneLine(thinking, 140)
@@ -458,6 +472,11 @@ export function buildTrajectory(rows: TraceRow[]): RunTrajectory {
           pendingReq.subtitle = msg.model ? String(msg.model) : pendingReq.subtitle
           pendingReq.error = pendingReq.error || isError
           if (msg.model) pendingReq.model = String(msg.model)
+          if (provider) pendingReq.provider = provider
+          if (responseModel) pendingReq.responseModel = responseModel
+          if (api) pendingReq.api = api
+          if (thinkingLevel) pendingReq.thinkingLevel = thinkingLevel
+          if (providerThinkingLevel) pendingReq.providerThinkingLevel = providerThinkingLevel
           if (msg.stopReason) pendingReq.stopReason = String(msg.stopReason)
           if (usage && !pendingReq.usage) pendingReq.usage = usage
           if (ms != null && pendingReq.ms == null) {
@@ -487,6 +506,11 @@ export function buildTrajectory(rows: TraceRow[]): RunTrajectory {
           error: isError,
           secondary: false,
           model: msg.model ? String(msg.model) : undefined,
+          provider,
+          responseModel,
+          api,
+          thinkingLevel,
+          providerThinkingLevel,
           stopReason: msg.stopReason ? String(msg.stopReason) : undefined,
           usage,
           thinking: thinking || undefined,
@@ -509,6 +533,11 @@ export function buildTrajectory(rows: TraceRow[]): RunTrajectory {
       const contextWindow = typeof d.contextWindow === "number" ? d.contextWindow : undefined
       const msg = d.message
       const ms = measuredMs(row.ms) ?? measuredMs(msg?.durationMs)
+      const provider = nonEmptyString(msg?.provider) ?? nonEmptyString(d.provider)
+      const responseModel = nonEmptyString(msg?.responseModel) ?? nonEmptyString(d.responseModel)
+      const api = nonEmptyString(msg?.api) ?? nonEmptyString(d.api)
+      const thinkingLevel = nonEmptyString(msg?.thinkingLevel) ?? nonEmptyString(d.thinkingLevel)
+      const providerThinkingLevel = nonEmptyString(msg?.providerThinkingLevel) ?? nonEmptyString(d.providerThinkingLevel)
 
       if (!row.ext) {
         const pending = pendingAssistantByTurn.get(row.turn)
@@ -519,6 +548,11 @@ export function buildTrajectory(rows: TraceRow[]): RunTrajectory {
           pending.at = row.at
           pending.startAt = row.at - (pending.ms ?? 0)
           if (d.model && !pending.model) pending.model = String(d.model)
+          if (provider && !pending.provider) pending.provider = provider
+          if (responseModel && !pending.responseModel) pending.responseModel = responseModel
+          if (api && !pending.api) pending.api = api
+          if (thinkingLevel && !pending.thinkingLevel) pending.thinkingLevel = thinkingLevel
+          if (providerThinkingLevel && !pending.providerThinkingLevel) pending.providerThinkingLevel = providerThinkingLevel
           if (d.stopReason && !pending.stopReason) pending.stopReason = String(d.stopReason)
           pending.raw.push(row)
           pendingAssistantByTurn.delete(row.turn)
@@ -550,6 +584,11 @@ export function buildTrajectory(rows: TraceRow[]): RunTrajectory {
         secondary: false,
         ext: row.ext,
         model: d.model ? String(d.model) : undefined,
+        provider,
+        responseModel,
+        api,
+        thinkingLevel,
+        providerThinkingLevel,
         stopReason: d.stopReason ? String(d.stopReason) : undefined,
         usage,
         contextWindow,
@@ -846,6 +885,20 @@ export function formatCost(cost: number): string {
   return `$${cost.toFixed(4)}`
 }
 
+export function formatModel(provider?: string, model?: string, responseModel?: string): string {
+  const base = provider && model ? `${provider} / ${model}` : model || provider || ""
+  if (!base) return ""
+  return responseModel && responseModel !== model ? `${base} (${responseModel})` : base
+}
+
+export function formatThinking(thinkingLevel?: string, providerThinkingLevel?: string): string {
+  if (!thinkingLevel && !providerThinkingLevel) return ""
+  if (thinkingLevel && providerThinkingLevel && providerThinkingLevel !== thinkingLevel) {
+    return `${thinkingLevel} (${providerThinkingLevel})`
+  }
+  return thinkingLevel || providerThinkingLevel || ""
+}
+
 export function matchesStepQuery(step: TrajectoryStep, query: string): boolean {
   const q = query.trim().toLowerCase()
   if (!q) return true
@@ -855,6 +908,11 @@ export function matchesStepQuery(step: TrajectoryStep, query: string): boolean {
     step.subtitle,
     step.toolName,
     step.model,
+    step.provider,
+    step.responseModel,
+    step.api,
+    step.thinkingLevel,
+    step.providerThinkingLevel,
     step.ext,
     step.sender,
     step.hookEvent,

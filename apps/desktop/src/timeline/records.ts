@@ -172,7 +172,108 @@ export function isQuietRun(entries: TimelineEntry[]): boolean {
 
 export function duration(ms: number): string {
   const seconds = ms / 1000
-  if (seconds < 1) return ms + " ms"
+  if (seconds < 1) return Math.round(ms) + " ms"
   if (seconds < 60) return seconds.toFixed(1) + " s"
   return Math.floor(seconds / 60) + " min " + Math.floor(seconds % 60) + " s"
+}
+
+export interface AssistantUsage {
+  input: number
+  output: number
+  cacheRead: number
+  cacheWrite: number
+  total: number
+  cost: number
+}
+
+export interface AssistantMeta {
+  model?: string
+  api?: string
+  thinking?: string
+  stopReason?: string
+  durationMs?: number
+  usage?: AssistantUsage
+}
+
+function finiteNumber(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) ? value : undefined
+}
+
+export function formatModel(provider?: string, model?: string, responseModel?: string): string | undefined {
+  const base = provider && model ? `${provider} / ${model}` : model || provider || ""
+  if (!base) return undefined
+  return responseModel && responseModel !== model ? `${base} (${responseModel})` : base
+}
+
+export function formatThinking(thinkingLevel?: string, providerThinkingLevel?: string): string | undefined {
+  if (!thinkingLevel && !providerThinkingLevel) return undefined
+  if (thinkingLevel && providerThinkingLevel && providerThinkingLevel !== thinkingLevel) {
+    return `${thinkingLevel} (${providerThinkingLevel})`
+  }
+  return thinkingLevel || providerThinkingLevel
+}
+
+export function formatCost(cost: number): string {
+  if (!Number.isFinite(cost) || cost <= 0) return ""
+  return cost < 0.0001 ? "<$0.0001" : `$${cost.toFixed(4)}`
+}
+
+export function formatUsage(usage: AssistantUsage): string {
+  const parts = [
+    `输入 ${usage.input.toLocaleString()}`,
+    `输出 ${usage.output.toLocaleString()}`,
+  ]
+  if (usage.cacheRead > 0) parts.push(`缓存读 ${usage.cacheRead.toLocaleString()}`)
+  if (usage.cacheWrite > 0) parts.push(`缓存写 ${usage.cacheWrite.toLocaleString()}`)
+  const cost = formatCost(usage.cost)
+  return `${usage.total.toLocaleString()} tok（${parts.join(" · ")}）${cost ? ` · ${cost}` : ""}`
+}
+
+function parseAssistantUsage(value: unknown): AssistantUsage | undefined {
+  const raw = record(value)
+  const input = finiteNumber(raw.input)
+  const output = finiteNumber(raw.output)
+  const cacheRead = finiteNumber(raw.cacheRead)
+  const cacheWrite = finiteNumber(raw.cacheWrite)
+  const totalTokens = finiteNumber(raw.totalTokens) ?? finiteNumber(raw.total)
+  if (input === undefined && output === undefined && cacheRead === undefined && cacheWrite === undefined && totalTokens === undefined) {
+    return undefined
+  }
+  const i = input ?? 0
+  const o = output ?? 0
+  const cr = cacheRead ?? 0
+  const cw = cacheWrite ?? 0
+  const total = totalTokens ?? i + o + cr + cw
+  const costRaw = raw.cost
+  const cost = typeof costRaw === "number" ? (finiteNumber(costRaw) ?? 0) : (finiteNumber(record(costRaw).total) ?? 0)
+  return { input: i, output: o, cacheRead: cr, cacheWrite: cw, total, cost }
+}
+
+export function assistantMetaOf(entry: TimelineEntry): AssistantMeta | undefined {
+  if (entry.type !== "assistant") return undefined
+  const data = record(entry.data)
+  const model = formatModel(str(data.provider), str(data.model), str(data.responseModel))
+  const api = str(data.api) || undefined
+  const thinking = formatThinking(str(data.thinkingLevel), str(data.providerThinkingLevel))
+  const stopReason = str(data.stopReason) || undefined
+  const rawDuration = finiteNumber(data.durationMs)
+  const durationMs = rawDuration !== undefined && rawDuration >= 0 ? rawDuration : undefined
+  const usage = parseAssistantUsage(data.usage)
+  if (!model && !api && !thinking && !stopReason && durationMs === undefined && !usage) return undefined
+  return { model, api, thinking, stopReason, durationMs, usage }
+}
+
+/** Derive each Run's model label(s) from its loaded `assistant` entries (unfiltered). */
+export function indexRunModels(entries: TimelineEntry[]): Map<string, string> {
+  const byRun = new Map<string, string[]>()
+  for (const entry of entries) {
+    if (entry.type !== "assistant" || !entry.runId) continue
+    const data = record(entry.data)
+    const label = formatModel(str(data.provider), str(data.model), str(data.responseModel))
+    if (!label) continue
+    const list = byRun.get(entry.runId)
+    if (!list) byRun.set(entry.runId, [label])
+    else if (!list.includes(label)) list.push(label)
+  }
+  return new Map([...byRun.entries()].map(([runId, models]) => [runId, models.join(", ")]))
 }
