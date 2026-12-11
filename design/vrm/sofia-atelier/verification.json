@@ -2,7 +2,7 @@
   "failures": [],
   "models": {
     "model.vrm": {
-      "triangles": 45132,
+      "triangles": 44616,
       "skinCount": 1,
       "weightedBoneCount": 75,
       "mappedBones": 54,
@@ -71,12 +71,12 @@
         "idle": {
           "duration": 6,
           "tracks": 38,
-          "maxJointTravelMetres": 0.0143,
+          "maxJointTravelMetres": 0.0156,
           "maxHeadRotationDegrees": 2.0401,
           "endpoints": {
             "channelsIncludingRest": 55,
             "continuous": true,
-            "maxAngularJumpRadPerSec": 0.0000888,
+            "maxAngularJumpRadPerSec": 0.0000243,
             "maxPositionJumpMetresPerSec": 0
           },
           "preview": {
@@ -92,12 +92,12 @@
         "think": {
           "duration": 7.2,
           "tracks": 38,
-          "maxJointTravelMetres": 0.0072,
+          "maxJointTravelMetres": 0.0159,
           "maxHeadRotationDegrees": 2.1076,
           "endpoints": {
             "channelsIncludingRest": 55,
             "continuous": true,
-            "maxAngularJumpRadPerSec": 0.0000185,
+            "maxAngularJumpRadPerSec": 0.0000169,
             "maxPositionJumpMetresPerSec": 0
           },
           "preview": {
@@ -139,7 +139,7 @@
           "endpoints": {
             "channelsIncludingRest": 55,
             "continuous": true,
-            "maxAngularJumpRadPerSec": 0.0000787,
+            "maxAngularJumpRadPerSec": 0.0000215,
             "maxPositionJumpMetresPerSec": 0
           },
           "preview": {
@@ -155,7 +155,7 @@
         "wave": {
           "duration": 2.8,
           "tracks": 38,
-          "maxJointTravelMetres": 0.5348,
+          "maxJointTravelMetres": 0.5595,
           "maxHeadRotationDegrees": 3.6045,
           "endpoints": {
             "channelsIncludingRest": 55,
@@ -174,7 +174,7 @@
         "stretch": {
           "duration": 4,
           "tracks": 38,
-          "maxJointTravelMetres": 0.8267,
+          "maxJointTravelMetres": 0.8844,
           "maxHeadRotationDegrees": 8.9,
           "endpoints": {
             "channelsIncludingRest": 55,
@@ -212,7 +212,7 @@
         "flinch": {
           "duration": 1.2,
           "tracks": 38,
-          "maxJointTravelMetres": 0.4151,
+          "maxJointTravelMetres": 0.4339,
           "maxHeadRotationDegrees": 18,
           "endpoints": {
             "channelsIncludingRest": 55,
@@ -315,7 +315,7 @@
           },
           "duration": 1.8,
           "tracks": 39,
-          "maxJointTravelMetres": 0.0046,
+          "maxJointTravelMetres": 0.0059,
           "maxHeadRotationDegrees": 20.2605,
           "endpoints": {
             "channelsIncludingRest": 55,
@@ -348,7 +348,7 @@
           },
           "duration": 2.2,
           "tracks": 39,
-          "maxJointTravelMetres": 0.0293,
+          "maxJointTravelMetres": 0.0309,
           "maxHeadRotationDegrees": 24.7431,
           "endpoints": {
             "channelsIncludingRest": 55,
@@ -381,7 +381,7 @@
           },
           "duration": 2.2,
           "tracks": 39,
-          "maxJointTravelMetres": 0.0281,
+          "maxJointTravelMetres": 0.0338,
           "maxHeadRotationDegrees": 24.4835,
           "endpoints": {
             "channelsIncludingRest": 55,
@@ -415,7 +415,7 @@
           },
           "duration": 2.6,
           "tracks": 39,
-          "maxJointTravelMetres": 0.3558,
+          "maxJointTravelMetres": 0.3479,
           "maxHeadRotationDegrees": 17.4455,
           "endpoints": {
             "channelsIncludingRest": 55,
@@ -449,7 +449,7 @@
           },
           "duration": 2.2,
           "tracks": 46,
-          "maxJointTravelMetres": 0.4345,
+          "maxJointTravelMetres": 0.4378,
           "maxHeadRotationDegrees": 13.8247,
           "endpoints": {
             "channelsIncludingRest": 55,
@@ -467,7 +467,7 @@
         }
       },
       "alpha": {
-        "solidPixels": 71024,
+        "solidPixels": 72797,
         "borderPixels": 0,
         "candidateDetachedPixels": 2,
         "connectedAt12xPixels": 2,
@@ -525,23 +525,23 @@
         "leftShoulder": {
           "bone": "leftShoulder",
           "material": "Sofia • warm ivory silk",
-          "boneToSurfaceMm": 113.02,
-          "targetToSurfaceMm": 100.89,
+          "boneToSurfaceMm": 113.91,
+          "targetToSurfaceMm": 101.85,
           "surfaceInRawBoneLocalMm": [
-            96.21,
-            51.27,
-            -29.82
+            97.13,
+            51.33,
+            -30.11
           ]
         },
         "leftHand": {
           "bone": "leftHand",
           "material": "F00_000_00_Body_00_SKIN",
-          "boneToSurfaceMm": 58.08,
-          "targetToSurfaceMm": 24.37,
+          "boneToSurfaceMm": 57.95,
+          "targetToSurfaceMm": 24.63,
           "surfaceInRawBoneLocalMm": [
-            26.02,
-            51.87,
-            2.52
+            26.32,
+            51.59,
+            2.03
           ]
         },
         "rightCheek": {
@@ -558,23 +558,23 @@
         "rightShoulder": {
           "bone": "rightShoulder",
           "material": "Sofia • warm ivory silk",
-          "boneToSurfaceMm": 111.72,
-          "targetToSurfaceMm": 98.78,
+          "boneToSurfaceMm": 112.67,
+          "targetToSurfaceMm": 99.83,
           "surfaceInRawBoneLocalMm": [
-            -94.17,
-            52.67,
-            -28.97
+            -95.17,
+            52.74,
+            -29.27
           ]
         },
         "rightHand": {
           "bone": "rightHand",
           "material": "F00_000_00_Body_00_SKIN",
-          "boneToSurfaceMm": 58.03,
-          "targetToSurfaceMm": 24.2,
+          "boneToSurfaceMm": 57.89,
+          "targetToSurfaceMm": 24.44,
           "surfaceInRawBoneLocalMm": [
-            -25.85,
-            51.87,
-            2.89
+            -26.15,
+            51.59,
+            2.41
           ]
         }
       },
@@ -621,18 +621,18 @@
           "rightUpperArm"
         ],
         "triangles": {
-          "leftSkinCap": 117,
-          "rightSkinCap": 117,
-          "leftSkinArm": 413,
-          "rightSkinArm": 413,
+          "leftSkinCap": 106,
+          "rightSkinCap": 106,
+          "leftSkinArm": 166,
+          "rightSkinArm": 166,
           "leftFingers": 903,
           "leftPalm": 182,
           "rightFingers": 903,
           "rightPalm": 182,
           "bodice": 1936,
-          "leftSleeveCap": 66,
+          "leftSleeveCap": 50,
           "leftSleeveArm": 1414,
-          "rightSleeveCap": 68,
+          "rightSleeveCap": 52,
           "rightSleeveArm": 1412,
           "outerSkirt": 2880,
           "collar": 6240,
@@ -645,7 +645,7 @@
             "checkedFrames": 181,
             "framesWithCrossings": 0,
             "framesWithInsideVertices": 0,
-            "trianglePairTests": 2253605,
+            "trianglePairTests": 2892516,
             "contacts": {},
             "inside": {}
           },
@@ -653,7 +653,7 @@
             "checkedFrames": 217,
             "framesWithCrossings": 0,
             "framesWithInsideVertices": 0,
-            "trianglePairTests": 2303207,
+            "trianglePairTests": 3209475,
             "contacts": {},
             "inside": {}
           },
@@ -661,7 +661,7 @@
             "checkedFrames": 163,
             "framesWithCrossings": 0,
             "framesWithInsideVertices": 0,
-            "trianglePairTests": 2419671,
+            "trianglePairTests": 2083975,
             "contacts": {},
             "inside": {}
           },
@@ -669,7 +669,7 @@
             "checkedFrames": 193,
             "framesWithCrossings": 0,
             "framesWithInsideVertices": 0,
-            "trianglePairTests": 2281471,
+            "trianglePairTests": 3237893,
             "contacts": {},
             "inside": {}
           },
@@ -677,7 +677,7 @@
             "checkedFrames": 169,
             "framesWithCrossings": 0,
             "framesWithInsideVertices": 0,
-            "trianglePairTests": 1928016,
+            "trianglePairTests": 1753903,
             "contacts": {},
             "inside": {}
           },
@@ -685,7 +685,7 @@
             "checkedFrames": 85,
             "framesWithCrossings": 0,
             "framesWithInsideVertices": 0,
-            "trianglePairTests": 904447,
+            "trianglePairTests": 1063835,
             "contacts": {},
             "inside": {}
           },
@@ -693,7 +693,7 @@
             "checkedFrames": 121,
             "framesWithCrossings": 0,
             "framesWithInsideVertices": 0,
-            "trianglePairTests": 1172430,
+            "trianglePairTests": 1313182,
             "contacts": {},
             "inside": {}
           },
@@ -701,7 +701,7 @@
             "checkedFrames": 91,
             "framesWithCrossings": 0,
             "framesWithInsideVertices": 0,
-            "trianglePairTests": 1079571,
+            "trianglePairTests": 1479508,
             "contacts": {},
             "inside": {}
           },
@@ -709,7 +709,7 @@
             "checkedFrames": 37,
             "framesWithCrossings": 0,
             "framesWithInsideVertices": 0,
-            "trianglePairTests": 358859,
+            "trianglePairTests": 416148,
             "contacts": {},
             "inside": {}
           },
@@ -717,7 +717,7 @@
             "checkedFrames": 46,
             "framesWithCrossings": 0,
             "framesWithInsideVertices": 0,
-            "trianglePairTests": 551927,
+            "trianglePairTests": 724144,
             "contacts": {},
             "inside": {}
           },
@@ -725,7 +725,7 @@
             "checkedFrames": 55,
             "framesWithCrossings": 0,
             "framesWithInsideVertices": 0,
-            "trianglePairTests": 666805,
+            "trianglePairTests": 861311,
             "contacts": {},
             "inside": {}
           },
@@ -733,7 +733,7 @@
             "checkedFrames": 67,
             "framesWithCrossings": 0,
             "framesWithInsideVertices": 0,
-            "trianglePairTests": 779058,
+            "trianglePairTests": 1010357,
             "contacts": {},
             "inside": {}
           },
@@ -741,7 +741,7 @@
             "checkedFrames": 67,
             "framesWithCrossings": 0,
             "framesWithInsideVertices": 0,
-            "trianglePairTests": 785497,
+            "trianglePairTests": 1067141,
             "contacts": {},
             "inside": {}
           },
@@ -749,7 +749,7 @@
             "checkedFrames": 79,
             "framesWithCrossings": 0,
             "framesWithInsideVertices": 0,
-            "trianglePairTests": 777622,
+            "trianglePairTests": 853577,
             "contacts": {},
             "inside": {}
           },
@@ -757,7 +757,7 @@
             "checkedFrames": 67,
             "framesWithCrossings": 0,
             "framesWithInsideVertices": 0,
-            "trianglePairTests": 630932,
+            "trianglePairTests": 687804,
             "contacts": {},
             "inside": {}
           }
@@ -766,9 +766,9 @@
     }
   },
   "bytes": {
-    "model.vrm": 12766788,
+    "model.vrm": 12763692,
     "motions/idle.vrma": 52892,
-    "motions/think.vrma": 53064,
+    "motions/think.vrma": 59952,
     "motions/crossed_arms.vrma": 39052,
     "motions/drowsy.vrma": 55248,
     "motions/peek.vrma": 73264,
@@ -826,8 +826,8 @@
         "fps": 30,
         "frames": 217,
         "loop": true,
-        "bakedChannels": 10,
-        "heldChannels": 28,
+        "bakedChannels": 12,
+        "heldChannels": 26,
         "runtimeFacialChannels": 0,
         "reservedTracks": {
           "lookAt": 0,
@@ -1050,7 +1050,7 @@
   },
   "gltfValidation": {
     "model.vrm": {
-      "sha256": "30ebdd1fd18452cecf3db92351efe24208e930011c41578ac0efb36b0eb8ec9a",
+      "sha256": "c377ca495f13d5c34fa95a2f3f33daeaf5ccdcae448477ba3e01ab9a56dafa0c",
       "errors": 0,
       "warnings": {
         "MULTIPLE_EXTENSIONS": 37,
@@ -1058,12 +1058,12 @@
       }
     },
     "motions/idle.vrma": {
-      "sha256": "e5926c323ed507f5ae1c5882b6fe57f885cd7eb01b33e0e1e76577d1ce5ab124",
+      "sha256": "8ed0b08c61e11c36ee43bd3f1b072c5bee0a22345e6930b1e19b04b38363cb82",
       "errors": 0,
       "warnings": {}
     },
     "motions/think.vrma": {
-      "sha256": "a868778442bf107b9a7377d7ed76993effa79b84481d411454118eccf4bae0e5",
+      "sha256": "22673832e8ef1cd5fbcafc251b385f210ed03012a33dc577b4aee82e0c8cb2d2",
       "errors": 0,
       "warnings": {}
     },
@@ -1073,7 +1073,7 @@
       "warnings": {}
     },
     "motions/drowsy.vrma": {
-      "sha256": "2eb3203f9525cc25648d2be6b8670b5c57c7de61afa4dcc0a37156b9d57e06ba",
+      "sha256": "cdb7207ab69be396ba02b08fb189a7943a106c8e844b8335fc3dabd61ff3564d",
       "errors": 0,
       "warnings": {}
     },
@@ -1083,52 +1083,52 @@
       "warnings": {}
     },
     "motions/wave.vrma": {
-      "sha256": "ab8a0f6983d3cab2ff314b7cac308d4382a517c1185cc653f2a1221a3491846b",
+      "sha256": "cb07c3f488e15a31b2965307363becb782c8ca53b9c3fe4eecce87393b3c6e57",
       "errors": 0,
       "warnings": {}
     },
     "motions/stretch.vrma": {
-      "sha256": "ad96e50e173235e02fa1c79535609f0d4d8cd49fa47f35f516fa7fad93ae1939",
+      "sha256": "c7c40814b722859004796b629f4532be89531fcf9a1544f70b30cfcd93286c31",
       "errors": 0,
       "warnings": {}
     },
     "motions/sigh.vrma": {
-      "sha256": "83d4550f02b591719b26ffabf58d3184194866ec8bd918e6b42cf32d0f04676c",
+      "sha256": "2d62b6a2f309d2a1a4b8effd116d9d9533addd04a5033f0488daf30f537fcea6",
       "errors": 0,
       "warnings": {}
     },
     "motions/flinch.vrma": {
-      "sha256": "4550c5b1da41aabe651724a2cf4b4ef28f8d8cdc58d70f694835c6be26f3db4b",
+      "sha256": "a6676dc0261ef61c452f9d6c8890f036c15065558b49bd3686c4d7c58810821f",
       "errors": 0,
       "warnings": {}
     },
     "motions/nod.vrma": {
-      "sha256": "4f43921fd0a0a128bd7361cedf5cb1b2a6f503bd7ae7836a56cd4baabe9ef060",
+      "sha256": "ff4de9843d65414e241d9e7613d23964c16f662542cc3cd0a331e0a25d95fecf",
       "errors": 0,
       "warnings": {}
     },
     "motions/shake_head.vrma": {
-      "sha256": "356d3ac4d30ba126f535b85fe6cde1b7d52312e70bb15b3480567d573adbe560",
+      "sha256": "6be89d042791fd778c131aa8a629b1f07126b71dce24c5e21321f1f62c30f51e",
       "errors": 0,
       "warnings": {}
     },
     "motions/tilt_head.vrma": {
-      "sha256": "7068d65073e72bf6a5c564b22a4e8506a25d91e0cfef7e9b5ce439b1459a31ed",
+      "sha256": "d5d10349fda0a4b3627d436ec670ac6f3d82347983612aaad2774594208cb12c",
       "errors": 0,
       "warnings": {}
     },
     "motions/headpat_enjoy.vrma": {
-      "sha256": "53c6bd63d4f4a07de18b821b25b7fc07995d62943f640a6f054a978cf4cd98c6",
+      "sha256": "ad9195fa4b26e3fc138947e06081bfd10fbd5494be186a9c5281f86d4aa3c66d",
       "errors": 0,
       "warnings": {}
     },
     "motions/shy_fidget.vrma": {
-      "sha256": "2193193f6734d7f0f2b9e67913a25c524290637cd74eb3194bc2b09a26f54f98",
+      "sha256": "31f19a7b1aa787c462c7e653eb257ec2100a54ab9973ce785951081bf3077bbf",
       "errors": 0,
       "warnings": {}
     },
     "motions/cheer.vrma": {
-      "sha256": "495c4cf32fc945668fd24b84b6532285b893817e40c9ba92d7762bf8d0ebf3eb",
+      "sha256": "2b0a75bf058341fa0764f8c8d4278a7f5bcb6f5b6380c27f48fdc7ad76e993b0",
       "errors": 0,
       "warnings": {}
     }

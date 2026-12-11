@@ -7,6 +7,7 @@
   "scripts": {
     "sofia": "node packages/daemon/src/cli.ts",
     "dev": "node apps/desktop/scripts/dev.mjs",
+    "motions:preview": "node apps/desktop/scripts/build-motion-preview.mjs",
     "build": "pnpm --filter @sofia/ext-usage build:panel && pnpm --filter @sofia/ext-trace build:panel && pnpm --filter @sofia/ext-persona build:panel && pnpm --filter @sofia/desktop build",
     "test": "pnpm -r test",
     "typecheck": "pnpm -r typecheck"

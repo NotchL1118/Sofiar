@@ -23,6 +23,8 @@ let overlayWin
 let overlayLoaded
 let overlayHit = false
 let drag
+let cursorTimer
+let lastCursor
 let leavingFullscreen
 let transition = 0
 let registeredShortcut = ""
@@ -59,6 +61,7 @@ function readPreferences() {
     overlayScale: ["sm", "md", "lg"].includes(saved.overlayScale) ? saved.overlayScale : "md",
     shortcut: typeof saved.shortcut === "string" ? saved.shortcut : "CommandOrControl+Shift+S",
     launchMode: ["stage", "overlay", "last"].includes(saved.launchMode) ? saved.launchMode : "stage",
+    followPointer: saved.followPointer !== false,
     lastVisibleMode: saved.lastVisibleMode === "overlay" ? "overlay" : "stage",
   }
 }
@@ -68,6 +71,7 @@ const desktopPresence = {
   mode: "stage", emotion: "neutral", posture: "idle", blush: false, dnd: prefs.dnd,
   avatarId: builtIn.id, modelUrl: builtIn.modelUrl,
   closeToOverlay: prefs.closeToOverlay, launchMode: prefs.launchMode, overlayScale: prefs.overlayScale, shortcut: prefs.shortcut,
+  followPointer: prefs.followPointer,
   snappedEdge: null,
 }
 
@@ -180,7 +184,27 @@ function sendWindows(channel, payload) {
 
 function publishPresence() {
   sendWindows("launcher:presence", { ...desktopPresence })
+  trackCursor()
   updateTray(daemon.getState())
+}
+
+// The Overlay only receives pointer events over its own window, so the rest of the screen is polled.
+function trackCursor() {
+  const wanted = Boolean(overlayWin) && desktopPresence.mode === "overlay" && desktopPresence.followPointer
+  if (wanted === Boolean(cursorTimer)) return
+  clearInterval(cursorTimer)
+  cursorTimer = wanted ? setInterval(sendCursor, 40) : undefined
+  lastCursor = undefined
+}
+
+function sendCursor() {
+  if (!overlayWin || overlayWin.isDestroyed()) return
+  const cursor = screen.getCursorScreenPoint()
+  const { x, y } = overlayWin.getBounds()
+  const point = { x: cursor.x - x, y: cursor.y - y }
+  if (lastCursor?.x === point.x && lastCursor.y === point.y) return
+  lastCursor = point
+  overlayWin.webContents.send("launcher:cursor", point)
 }
 
 function closedMode() { return desktopPresence.closeToOverlay && tray ? "overlay" : "hidden" }
@@ -195,8 +219,8 @@ function createOverlay() {
   const bounds = placeOverlay(savedBounds.overlay)
   overlayWin = new BrowserWindow({
     ...bounds, show: false, frame: false, transparent: true, hasShadow: false,
-    resizable: false, skipTaskbar: true, alwaysOnTop: true, backgroundColor: "#00000000",
-    title: "Sofia", webPreferences,
+    resizable: false, skipTaskbar: true, alwaysOnTop: true, enableLargerThanScreen: true,
+    backgroundColor: "#00000000", title: "Sofia", webPreferences,
   })
   overlayWin.setAlwaysOnTop(true, "floating")
   overlayWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true })
@@ -205,33 +229,47 @@ function createOverlay() {
   overlayWin.on("close", event => {
     if (!isQuitting) { event.preventDefault(); void setPresenceMode("hidden") }
   })
-  overlayWin.on("closed", () => { overlayWin = undefined; overlayLoaded = undefined; drag = undefined })
+  overlayWin.on("closed", () => { overlayWin = undefined; overlayLoaded = undefined; drag = undefined; trackCursor() })
   overlayLoaded = loadWindow(overlayWin, "overlay")
   saveBounds()
 }
 
-function placeOverlay(saved, snap = false) {
-  const { bounds, snappedEdge } = overlayPlacement(screen, desktopPresence.overlayScale, saved, snap)
+function placeOverlay(saved) {
+  const { bounds, snappedEdge } = overlayPlacement(screen, desktopPresence.overlayScale, saved)
   overlayWin?.setBounds(bounds)
   savedBounds.overlay = { ...bounds, snappedEdge }
   desktopPresence.snappedEdge = snappedEdge
   return bounds
 }
 
+function reclampOverlay() {
+  const saved = savedBounds.overlay
+  if (drag || (!overlayWin && !saved)) return
+  const prev = desktopPresence.snappedEdge
+  placeOverlay(saved)
+  if (Object.entries(savedBounds.overlay).some(([key, value]) => saved?.[key] !== value)) saveBounds()
+  if (prev !== desktopPresence.snappedEdge) publishPresence()
+}
+
 function dragOverlay(payload) {
   if (!payload || !overlayWin || desktopPresence.mode !== "overlay") return
-  const { phase, screenX, screenY } = payload
-  if (![screenX, screenY].every(n => Number.isFinite(n) && Math.abs(n) < 1000000)) return
+  const { phase } = payload
   if (phase === "start") {
-    drag = { bounds: overlayWin.getBounds(), screenX, screenY }
+    drag = { bounds: overlayWin.getBounds(), cursor: screen.getCursorScreenPoint() }
     return
   }
   if (!drag || (phase !== "move" && phase !== "end")) return
+  const cursor = screen.getCursorScreenPoint()
+  const x = Math.round(drag.bounds.x + cursor.x - drag.cursor.x)
+  const y = Math.round(drag.bounds.y + cursor.y - drag.cursor.y)
+  if (phase === "move") {
+    overlayWin.setBounds({ ...drag.bounds, x, y })
+    return
+  }
   const prev = desktopPresence.snappedEdge
-  const x = Math.round(drag.bounds.x + screenX - drag.screenX)
-  const y = Math.round(drag.bounds.y + screenY - drag.screenY)
-  placeOverlay({ x, y }, true)
-  if (phase === "end") { drag = undefined; saveBounds() }
+  placeOverlay({ x, y })
+  drag = undefined
+  saveBounds()
   if (prev !== desktopPresence.snappedEdge) publishPresence()
 }
 
@@ -253,7 +291,10 @@ async function setPresenceMode(mode, { remember = true } = {}) {
     if (request !== transition || isQuitting) return
   }
   if (mode !== "stage" && desktopPresence.mode === "stage") saveBounds()
-  drag = undefined
+  if (drag) {
+    drag = undefined
+    placeOverlay(savedBounds.overlay)
+  }
   if (remember && mode !== "hidden" && prefs.lastVisibleMode !== mode) savePreferences({ lastVisibleMode: mode })
   desktopPresence.mode = mode
   if (mode !== "overlay" && overlayWin) { setOverlayHit(false); overlayWin.hide() }
@@ -322,7 +363,7 @@ async function updateAvatarState(patch) {
   for (const [key, value] of Object.entries(patch)) {
     if (value === desktopPresence[key]) continue
     switch (key) {
-      case "blush": case "dnd": case "closeToOverlay":
+      case "blush": case "dnd": case "closeToOverlay": case "followPointer":
         if (typeof value !== "boolean") throw new TypeError("无效的开关值")
         break
       case "emotion": case "posture":
@@ -474,6 +515,7 @@ function beforeQuit(event) {
   }
   isQuitting = true
   glance?.dispose()
+  clearInterval(cursorTimer)
   overlayWin?.destroy()
   tray?.destroy()
   tray = undefined
@@ -497,6 +539,8 @@ app.whenReady().then(async () => {
   app.once("will-quit", daemonLog.close)
   glance = createGlance({ desktopPresence, sendWindows })
   app.on("browser-window-focus", glance.getGlance)
+  screen.on("display-removed", reclampOverlay)
+  screen.on("display-metrics-changed", reclampOverlay)
   localHost = createLocalHost({ home, resourcesPath: process.resourcesPath })
   protocol.handle("sofia-asset", async ({ method, url, headers }) => {
     const origin = devUrl?.origin || (headers.get("Origin") === "file://" ? "file://" : "null")

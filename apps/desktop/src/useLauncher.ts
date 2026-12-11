@@ -47,11 +47,12 @@ export interface DesktopPresence extends AvatarPresence {
   closeToOverlay: boolean
   launchMode: "stage" | "overlay" | "last"
   shortcut: string
+  followPointer: boolean
   snappedEdge: "left" | "right" | "bottom" | null
 }
 
 export type AvatarPatch = Partial<Pick<DesktopPresence,
-  "emotion" | "blush" | "posture" | "dnd" | "avatarId" | "overlayScale" | "closeToOverlay" | "launchMode" | "shortcut">>
+  "emotion" | "blush" | "posture" | "dnd" | "avatarId" | "overlayScale" | "closeToOverlay" | "launchMode" | "shortcut" | "followPointer">>
 
 export interface OverlayDrag {
   phase: "start" | "move" | "end"
@@ -90,6 +91,8 @@ export interface SofiaLauncherAPI {
   resetOverlayPosition(): Promise<void>
   setOverlayHit(hit: boolean): void
   dragOverlay(drag: OverlayDrag): void
+  /** The pointer anywhere on the screen, relative to the Overlay window. */
+  onCursor(callback: (point: { x: number; y: number }) => void): () => void
   onQuickReply(callback: () => void): () => void
   listAvatars(): Promise<AvatarChoice[]>
   importAvatar(): Promise<{ avatars: AvatarChoice[]; id: string } | null>
@@ -120,7 +123,7 @@ export type Launcher = LauncherState & SofiaLauncherAPI
 const browserPresence: DesktopPresence = {
   mode: "stage", emotion: "neutral", posture: "idle", blush: false, dnd: false,
   avatarId: "builtin", modelUrl: "./assets/avatar/model.vrm", overlayScale: "md",
-  closeToOverlay: true, launchMode: "stage", shortcut: "", snappedEdge: null,
+  closeToOverlay: true, launchMode: "stage", shortcut: "", followPointer: true, snappedEdge: null,
 }
 
 export function usePresence(): DesktopPresence | null {

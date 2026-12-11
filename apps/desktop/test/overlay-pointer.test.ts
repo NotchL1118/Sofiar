@@ -82,20 +82,11 @@ it("engages immediately and waits for 180ms of uninterrupted absence to disengag
   expect(vi.getTimerCount()).toBe(0)
 })
 
-it("opens the context menu on the capsule or visible avatar pixels", () => {
-  const { canOpenMenu, pick } = overlay()
-  expect(canOpenMenu(new Target("#avatar"), 42, 17)).toBe(true)
-  expect(canOpenMenu(new Target("#avatar"), 5, 17)).toBe(false)
-  expect(canOpenMenu(new Target(".overlay-capsule"), 5, 17)).toBe(true)
-  expect(canOpenMenu(new Target(".overlay-ui"), 42, 17)).toBe(false)
-  expect(pick).toHaveBeenCalledTimes(2)
-})
-
-it.each(["pointerup", "pointercancel", "lostpointercapture"])("moves the grip and ends once on %s", type => {
-  const { drag, onDrag, onDragVelocity } = overlay()
+it.each(["pointerup", "pointercancel", "lostpointercapture"])("keeps the grip drag active through a layout flip and leave until %s", type => {
+  const { drag, refresh, leave, document, onHit, onEngaged, onDrag, onDragVelocity } = overlay()
   const grip = { setPointerCapture: vi.fn(), hasPointerCapture: () => true, releasePointerCapture: vi.fn() }
   const down = { currentTarget: grip, type: "pointerdown", pointerId: 4, screenX: 10, screenY: 20,
-    timeStamp: 100, isPrimary: true, button: 0 }
+    clientX: 2, clientY: 5, timeStamp: 100, isPrimary: true, button: 0 }
   drag({ ...down, isPrimary: false }, "start")
   drag({ ...down, button: 2 }, "start")
   expect(grip.setPointerCapture).not.toHaveBeenCalled()
@@ -107,11 +98,21 @@ it.each(["pointerup", "pointercancel", "lostpointercapture"])("moves the grip an
   drag({ ...move, pointerId: 5 }, "move")
   drag(move, "move")
   expect(onDragVelocity.mock.calls).toEqual([[240, -120]])
+  // Flipping the layout moves the grip away from the captured pointer.
+  refresh()
+  leave()
+  vi.advanceTimersByTime(180)
+  expect(onHit.mock.calls).toEqual([[true]])
+  expect(onEngaged.mock.calls).toEqual([[true]])
 
-  const end = { ...move, type, screenX: 40, screenY: 60 }
+  const end = { ...move, type, screenX: 40, screenY: 60, clientX: 7, clientY: 11 }
+  document.elementFromPoint.mockClear()
   drag(end, "end")
   drag({ ...end, type: "lostpointercapture" }, "end")
   expect(grip.releasePointerCapture.mock.calls).toEqual([[4]])
+  if (type === "lostpointercapture") expect(document.elementFromPoint).not.toHaveBeenCalled()
+  else expect(document.elementFromPoint).toHaveBeenCalledWith(7, 11)
+  expect(onHit.mock.calls).toEqual([[true], [false]])
   expect(onDrag.mock.calls).toEqual([
     [{ phase: "start", screenX: 10, screenY: 20 }],
     [{ phase: "move", screenX: 16, screenY: 17 }],

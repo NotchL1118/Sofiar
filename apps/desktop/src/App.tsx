@@ -41,7 +41,7 @@ function ServiceBanner({ launcher, openSettings, reportError }: {
 }
 
 export function App() {
-  const { launcher, presence, active, desktop, url, onReady } = useAvatarSession("stage")
+  const { launcher, presence, active, desktop, url, onReady, onPoseIdle } = useAvatarSession("stage")
   const api = window.sofiaLauncher
   const theme = useTheme()
   const layout = useStageLayout()
@@ -51,6 +51,10 @@ export function App() {
   const [showHistory, setShowHistory] = useState(false)
   const historyOpen = windowLayout === "theater" && showHistory
   const historyButton = useRef<HTMLButtonElement>(null)
+  const closeHistory = useCallback(() => {
+    setShowHistory(false)
+    historyButton.current!.focus()
+  }, [])
   const uploads = useAttachments(desktop.reportError)
   const [lightbox, setLightbox] = useState<ChatImage | null>(null)
   const opener = useRef<HTMLElement | null>(null)
@@ -82,13 +86,12 @@ export function App() {
       } else if (event.key === "Escape" && view === "settings") {
         closeSettings()
       } else if (event.key === "Escape" && historyOpen && lightbox === null) {
-        setShowHistory(false)
-        historyButton.current!.focus()
+        closeHistory()
       }
     }
     window.addEventListener("keydown", onKeyDown)
     return () => window.removeEventListener("keydown", onKeyDown)
-  }, [openSettings, closeSettings, view, historyOpen, lightbox])
+  }, [openSettings, closeSettings, closeHistory, view, historyOpen, lightbox])
   const glance = useGlanceState(api)
   const blink = useGlanceBlink(api)
   const glanceTool = glance?.settings.enabled
@@ -126,15 +129,19 @@ export function App() {
       <aside className="stage" id="stage" hidden={collapsed} aria-label="陪伴舞台">
         {active && presence && <AvatarView mode="stage" modelUrl={presence.modelUrl}
           view={{ visible: !collapsed && view === "chat", runState: status, speaking: desktop.speaking,
-            theme: theme.resolvedTheme, stageSide: "left", framing: stageLayout === "theater" ? "theater" : "full", snappedEdge: presence.snappedEdge }}
+            theme: theme.resolvedTheme, stageSide: "left", framing: stageLayout === "theater" ? "theater" : "full", snappedEdge: presence.snappedEdge,
+            followPointer: presence.followPointer }}
           initialCue={{ emotion: presence.emotion, blush: presence.blush, posture: presence.posture }}
-          lastCue={desktop.lastCue} onReady={onReady} onTouch={desktop.sendTouch} />}
+          lastCue={desktop.lastCue} onReady={onReady} onTouch={desktop.sendTouch} onPoseIdle={onPoseIdle} />}
         {blink > 0 && <GlanceBlink key={blink} />}
         {windowLayout === "side" && <div className="stage-nameplate">Sofia<span className="stage-status" role="status">{statusText}</span></div>}
       </aside>
       {windowLayout === "theater" && !historyOpen && <SpeechCard desktop={desktop} statusText={statusText} preview={preview} />}
       <main className="chat-pane" id="chat-pane" tabIndex={-1}>
-        {historyOpen && <h2 className="history-heading">对话记录</h2>}
+        {historyOpen && <header className="history-header">
+          <h2>对话记录</h2>
+          <button type="button" className="icon-button" aria-label="收起对话记录" onClick={closeHistory}><X /></button>
+        </header>}
         {(windowLayout !== "theater" || historyOpen) && <ChatStream desktop={desktop} preview={preview} />}
         <div className="chat-dock">
           {launcher && launcher.status !== "running" && <ServiceBanner launcher={launcher} openSettings={openSettings} reportError={desktop.reportError} />}

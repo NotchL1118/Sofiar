@@ -1,8 +1,9 @@
 import { AmbientLight, DirectionalLight, MathUtils, PerspectiveCamera, Scene, Vector3, type AnimationClip } from "three"
 import { VRMUtils, type VRM } from "@pixiv/three-vrm"
 import { createVRMAnimationClip, VRMLookAtQuaternionProxy, type VRMAnimation } from "@pixiv/three-vrm-animation"
-import type { AvatarCapabilities, AvatarCue, AvatarDistance, RunState, TouchKind, TouchZone } from "../protocol"
-import { animateBody, GESTURES, POSTURES } from "./motion"
+import type { AvatarCapabilities, AvatarCue, AvatarDistance, AvatarGaze, RunState, TouchKind, TouchZone } from "../protocol"
+import { animateBody, GESTURES, POSTURES, SELECTABLE_POSTURES } from "./motion"
+import { animateAttention } from "./attention"
 import { createAvatarPicker, type SampleAlpha } from "./picking"
 import { animateFace, springWind, type FacePose } from "./pose"
 
@@ -14,12 +15,14 @@ export interface AvatarViewState {
   stageSide: "left" | "right"
   framing: "full" | "theater"
   snappedEdge: "left" | "right" | "bottom" | null
+  followPointer: boolean
 }
 
 interface RuntimeOptions {
   mode: "stage" | "overlay"
   view: AvatarViewState
   initialCue?: AvatarCue
+  onPoseIdle?: () => void
   random?: () => number
   sampleAlpha?: SampleAlpha
 }
@@ -32,7 +35,7 @@ export function cueToPresencePatch(cue: AvatarCue, capabilities?: Pick<AvatarCap
     patch.emotion = cue.emotion
     patch.blush = cue.blush ?? false
   } else if (cue.blush !== undefined) patch.blush = cue.blush
-  if (cue.posture !== undefined && (capabilities?.postures ?? POSTURES).includes(cue.posture)) patch.posture = cue.posture
+  if (cue.posture && cue.posture !== "think" && (capabilities?.postures ?? POSTURES).includes(cue.posture)) patch.posture = cue.posture
   return Object.keys(patch).length ? patch : null
 }
 
@@ -71,38 +74,60 @@ function touchReflex(zone: TouchZone, kind: TouchKind) {
   }
 }
 
-export function createAvatarRuntime({ mode, view, initialCue, random = Math.random, sampleAlpha }: RuntimeOptions) {
+export function createAvatarRuntime({ mode, view, initialCue, onPoseIdle, random = Math.random, sampleAlpha }: RuntimeOptions) {
   const scene = new Scene()
   const camera = new PerspectiveCamera(24, 1, .01, 100)
   const colorLights = studioLights(scene)
   colorLights(view.theme)
-  const held: FacePose & { posture: string, distance?: AvatarDistance } = { emotion: "neutral", blush: false, posture: "idle", gaze: "owner" }
+  const held: FacePose & { posture: string, gaze: AvatarGaze, distance?: AvatarDistance } = { emotion: "neutral", blush: false, posture: "idle", gaze: "owner" }
   let pendingGesture: string | undefined
   let model: ReturnType<typeof prepareModel> | undefined
   let span = 0
   let elevation = 0
   let now = 0
   let lastActivity = 0
-  let nextDockPose = 25 + random() * 8
-  let dockPose: { name: string, until: number } | undefined
+  let nextPeek = 25 + random() * 8
+  let peekUntil = 0
+  let idleTimer: ReturnType<typeof setTimeout> | undefined
 
   function active() {
     lastActivity = now
-    nextDockPose = now + 25 + random() * 8
-    dockPose = undefined
+    nextPeek = now + 25 + random() * 8
+    peekUntil = 0
   }
 
   function basePosture() {
-    if (held.posture !== "idle") return held.posture
     if (view.runState === "thinking") return "think"
+    if (held.posture !== "idle") return held.posture
     if (mode === "overlay" && view.runState === "idle" && !view.speaking && (view.snappedEdge === "left" || view.snappedEdge === "right")) {
-      if (now >= nextDockPose) {
-        dockPose = { name: random() < .5 ? "peek" : "think", until: now + 5 }
-        nextDockPose = now + 30 + random() * 20
+      if (now >= nextPeek) {
+        peekUntil = now + 5
+        nextPeek = now + 30 + random() * 20
       }
-      if (dockPose && now < dockPose.until) return dockPose.name
+      if (now < peekUntil) return "peek"
     }
     return "idle"
+  }
+
+  function hasHeldPose() {
+    return held.posture !== "idle" || held.emotion !== "neutral" || held.blush || held.gaze !== "owner" || held.distance !== undefined
+  }
+
+  function scheduleIdleReset() {
+    clearTimeout(idleTimer)
+    if (hasHeldPose() && view.runState === "idle" && !view.speaking) {
+      idleTimer = setTimeout(() => {
+        const presenceChanged = held.posture !== "idle" || held.emotion !== "neutral" || held.blush
+        held.emotion = "neutral"
+        held.blush = false
+        held.posture = "idle"
+        held.gaze = "owner"
+        held.distance = undefined
+        model?.face.apply(held, false)
+        active()
+        if (presenceChanged) onPoseIdle?.()
+      }, 30_000)
+    }
   }
 
   function frameCamera(h: number, dt: number) {
@@ -116,6 +141,8 @@ export function createAvatarRuntime({ mode, view, initialCue, random = Math.rand
 
   function prepareModel(vrm: VRM, motions: Motions) {
     VRMUtils.rotateVRM0(vrm)
+    // Skinned meshes keep the bounds of their first pose, so a raised cuff would be culled as off screen.
+    vrm.scene.traverse(object => { object.frustumCulled = false })
     vrm.scene.updateMatrixWorld(true)
     const h = vrm.humanoid.getRawBoneNode("head")!.getWorldPosition(new Vector3()).y
     if (!(h > 0)) throw new Error("VRM 头部高度无效")
@@ -126,15 +153,15 @@ export function createAvatarRuntime({ mode, view, initialCue, random = Math.rand
     }
     const clips = new Map<string, AnimationClip>()
     for (const [name, motion] of motions) clips.set(name, createVRMAnimationClip(motion, vrm))
-    const face = animateFace(vrm, h, random)
-    const capabilities = { emotions: face.emotions, postures: [...POSTURES], gestures: [...GESTURES] }
-    return { vrm, h, capabilities, body: animateBody(vrm.scene, clips), face,
+    const face = animateFace(vrm, random)
+    const capabilities = { emotions: face.emotions, postures: [...SELECTABLE_POSTURES], gestures: [...GESTURES] }
+    return { vrm, h, capabilities, body: animateBody(vrm.scene, clips), face, attention: animateAttention(vrm, h, random),
       wind: springWind(vrm), pick: createAvatarPicker(vrm, camera, h, sampleAlpha) }
   }
 
-  function dispose() {
+  function disposeModel() {
     if (!model) return
-    scene.remove(model.vrm.scene, model.face.eyeTarget)
+    scene.remove(model.vrm.scene, model.attention.eyeTarget)
     model.body.dispose()
     VRMUtils.deepDispose(model.vrm.scene)
     model = undefined
@@ -147,6 +174,7 @@ export function createAvatarRuntime({ mode, view, initialCue, random = Math.rand
     Object.assign(held, patch)
     if (cue.gaze !== undefined) held.gaze = cue.gaze
     if (cue.distance !== undefined) held.distance = cue.distance
+    if (patch || cue.gaze !== undefined || cue.distance !== undefined) scheduleIdleReset()
     model?.face.apply(held, patch?.blush !== undefined)
     if (cue.gesture) {
       if (model) model.body.playGesture(cue.gesture)
@@ -161,22 +189,25 @@ export function createAvatarRuntime({ mode, view, initialCue, random = Math.rand
     get wantsHighFrameRate() { return view.speaking || model?.body.gesturing === true || now - lastActivity < 10 },
     mount(vrm: VRM, motions: Motions): AvatarCapabilities {
       const next = prepareModel(vrm, motions)
-      const { face, body } = next
+      const { face, body, attention } = next
       if (!face.emotions.includes(held.emotion)) held.emotion = "neutral"
       face.apply(held, false)
       body.setPosture(basePosture())
       if (pendingGesture) body.playGesture(pendingGesture)
       pendingGesture = undefined
-      dispose()
-      scene.add(vrm.scene, face.eyeTarget)
+      disposeModel()
+      scene.add(vrm.scene, attention.eyeTarget)
       model = next
+      frameCamera(next.h, 0)
       return next.capabilities
     },
     applyCue,
     setView(next: AvatarViewState) {
       if (view === next) return
       if (next.theme !== view.theme) colorLights(next.theme)
+      const activityChanged = next.runState !== view.runState || next.speaking !== view.speaking
       view = next
+      if (activityChanged) scheduleIdleReset()
       active()
     },
     setAspect(aspect: number) {
@@ -187,19 +218,30 @@ export function createAvatarRuntime({ mode, view, initialCue, random = Math.rand
     step(dt: number) {
       now += dt
       if (!model) return
-      const { body, face, h, vrm, wind } = model
+      const { attention, body, face, h, vrm, wind } = model
       frameCamera(h, dt)
       body.setPosture(basePosture())
       body.update(dt)
-      face.update(dt, view.speaking, view.stageSide)
+      face.update(dt, view.speaking)
+      const motion = body.current
+      attention.update(dt, {
+        gaze: held.gaze, side: view.stageSide, motion, speaking: view.speaking, followPointer: view.followPointer,
+        resting: view.runState === "idle" && !view.speaking && motion === "idle",
+      })
       wind.update(dt)
       vrm.update(dt)
+      attention.restore()
     },
+    /** Takes view coordinates, which lie beyond ±1 while the pointer is elsewhere on the screen. */
     setPointer(ndcX: number, ndcY: number) {
-      model?.face.setPointer(ndcX, ndcY)
-      active()
+      if (!model) return
+      const { attention, h } = model
+      const halfHeight = camera.position.z / h * Math.tan(MathUtils.degToRad(camera.fov / 2))
+      attention.setPointer(ndcX * halfHeight * camera.aspect, camera.position.y / h + ndcY * halfHeight - 1)
+      // A pointer working far away must neither hold the high frame rate nor postpone her idle peeks.
+      if (Math.abs(ndcX) <= 1 && Math.abs(ndcY) <= 1) active()
     },
-    clearPointer() { model?.face.setPointer(0, 0) },
+    clearPointer() { model?.attention.clearPointer() },
     reactToTouch(zone: TouchZone, kind: TouchKind) {
       if (!model) return
       active()
@@ -216,6 +258,9 @@ export function createAvatarRuntime({ mode, view, initialCue, random = Math.rand
       model?.wind.push(vx, vy)
       active()
     },
-    dispose,
+    dispose() {
+      clearTimeout(idleTimer)
+      disposeModel()
+    },
   }
 }

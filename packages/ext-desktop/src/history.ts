@@ -18,7 +18,9 @@ export interface DesktopChatItem {
   at: number
 }
 
-function project(entry: TimelineEntry): DesktopChatItem[] {
+type HistorySource = Pick<SofiaAPI, "home" | "timeline">
+
+function project(entry: TimelineEntry, timeline: HistorySource["timeline"]): DesktopChatItem[] {
   const { seq, id, at } = entry
   if (entry.type === "session") return [{ seq, id, at, role: "session", text: "新会话" }]
   if (entry.type === "signal" && entry.room === ROOM.id) {
@@ -35,8 +37,12 @@ function project(entry: TimelineEntry): DesktopChatItem[] {
     if (msg.stopReason === "error" || msg.stopReason === "aborted") return []
     const text = msg.content.flatMap((b) => b.type === "text" ? [b.text] : []).join("\n")
     if (text.trim().replace(/^\[+|\]+$/g, "").trim().toUpperCase() === "NO_REPLY") return []
-    return splitMessages(text).map((paragraph) => stripLeadingCues(paragraph).trim()).filter(Boolean)
-      .map((text, index) => ({ seq, id: `${id}#${index}`, at, role: "her", text }))
+    const paragraphs = splitMessages(text).map((paragraph) => stripLeadingCues(paragraph).trim()).filter(Boolean)
+    if (!paragraphs.length) return []
+    // Owner 中途加入只影响之后的回复，按该条 assistant 之前已消费的 Signal 判断。
+    const signals = entry.runId ? timeline.query({ runId: entry.runId, room: ROOM.id, types: ["signal"] }).filter(s => s.seq < seq) : []
+    const proactive = signals.length > 0 && signals.every(s => (s.data as Signal).source.kind === "internal")
+    return paragraphs.map((text, index) => ({ seq, id: `${id}#${index}`, at, role: "her", text, ...(proactive && { proactive: true }) }))
   }
   if (entry.type === "toolResult") {
     const msg = entry.data as ToolResultMessage
@@ -58,17 +64,16 @@ function project(entry: TimelineEntry): DesktopChatItem[] {
   return []
 }
 
-type HistorySource = Pick<SofiaAPI, "home" | "timeline">
-type Row = Pick<TimelineEntry, "seq" | "id" | "at" | "type"> & { room: string | null; data: string }
+type Row = Pick<TimelineEntry, "seq" | "id" | "at" | "type"> & { run_id: string | null; room: string | null; data: string }
 
 type DrainingReplies = ReadonlyMap<string, { sent: number }>
 
-function historyPage(newestFirst: Iterable<TimelineEntry>, limit: number, draining?: DrainingReplies) {
+function historyPage(newestFirst: Iterable<TimelineEntry>, timeline: HistorySource["timeline"], limit: number, draining?: DrainingReplies) {
   const groups: DesktopChatItem[][] = []
   let count = 0
   let hasMore = false
   for (const entry of newestFirst) {
-    const items = project(entry)
+    const items = project(entry, timeline)
     const reply = draining?.get(entry.id)
     const group = reply ? items.slice(0, reply.sent) : items
     if (!group.length) continue
@@ -85,7 +90,7 @@ function historyPage(newestFirst: Iterable<TimelineEntry>, limit: number, draini
 
 function* diskEntries(db: DatabaseSync, beforeSeq?: number): Generator<TimelineEntry> {
   // 沿 INTEGER PRIMARY KEY 倒序扫描；按 room/type 走多个索引会先排序整个候选集。
-  const select = `SELECT seq, id, at, type, room, data FROM entries NOT INDEXED
+  const select = `SELECT seq, id, at, type, run_id, room, data FROM entries NOT INDEXED
     WHERE ((room = ? AND type IN ('signal', 'assistant')) OR type IN ('toolResult', 'session'))`
   const chunkSize = 200
   const newest = db.prepare(select + " ORDER BY seq DESC LIMIT ?")
@@ -98,7 +103,7 @@ function* diskEntries(db: DatabaseSync, beforeSeq?: number): Generator<TimelineE
       const row = raw as Row
       cursor = row.seq
       count++
-      yield { ...row, room: row.room ?? undefined, data: JSON.parse(row.data) }
+      yield { ...row, runId: row.run_id ?? undefined, room: row.room ?? undefined, data: JSON.parse(row.data) }
     }
     if (count < chunkSize) return
   }
@@ -109,12 +114,12 @@ export function readHistory(sofia: HistorySource, limit: number, beforeSeq?: num
   if (!existsSync(path)) {
     const entries = sofia.timeline.query({ types: ["signal", "assistant", "toolResult", "session"] })
       .filter((entry) => beforeSeq === undefined || entry.seq < beforeSeq)
-    return historyPage(entries.reverse(), limit, draining)
+    return historyPage(entries.reverse(), sofia.timeline, limit, draining)
   }
 
   const db = new DatabaseSync(path, { readOnly: true })
   try {
-    return historyPage(diskEntries(db, beforeSeq), limit, draining)
+    return historyPage(diskEntries(db, beforeSeq), sofia.timeline, limit, draining)
   } finally {
     db.close()
   }

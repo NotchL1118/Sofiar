@@ -237,34 +237,55 @@ html.is-overlay, .is-overlay body, .is-overlay #root { background: transparent; 
   pointer-events: none;
 }
 .overlay-speech.overlay-ui { pointer-events: auto; }
-.overlay-bubble, .overlay-thinking, .overlay-capsule, .overlay-menu, .overlay-quick, .overlay-error {
+.overlay-bubble, .overlay-thinking, .overlay-capsule, .overlay-quick, .overlay-error {
   color: var(--text);
   background: var(--overlay-panel);
   border: 1px solid var(--border);
   box-shadow: var(--overlay-shadow);
 }
 .overlay-bubble {
+  position: relative;
   flex: none;
   max-width: 90%;
-  padding: 8px 12px;
   border-radius: 16px 16px 16px 5px;
   text-align: start;
   line-height: 1.5;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
+.overlay-bubble-reply { display: block; padding: 8px 12px; border-radius: inherit; text-align: inherit; }
+.overlay-bubble-reply:has(> .overlay-bubble-images:last-child) { padding: 5px; }
+.overlay-bubble-images { display: flex; flex-wrap: wrap; gap: 4px; }
+.overlay-bubble-images:not(:last-child) { margin-bottom: 6px; }
+.overlay-bubble-images img { display: block; width: 72px; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 8px; }
+.overlay-bubble-images img:only-child { width: 128px; max-width: 100%; border-radius: 10px; }
+.overlay-bubble:has(.overlay-bubble-close) .overlay-bubble-reply { padding-right: 28px; }
+.overlay-bubble-close {
+  position: absolute;
+  top: 2px;
+  right: 3px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  color: var(--muted);
+  line-height: 1;
+  opacity: 0;
+  pointer-events: none;
+}
+.overlay-bubble:is(:hover, :focus-within) .overlay-bubble-close { opacity: 1; pointer-events: auto; }
+.overlay-bubble-close:hover { color: var(--text); background: var(--hover); }
 .overlay-bubble[data-role="me"] {
   align-self: flex-end;
   border-radius: 16px 16px 5px 16px;
   background: var(--me);
 }
-.overlay-speech[data-timed] .overlay-bubble {
+.overlay-bubble[data-timed] {
   animation: overlay-bubble-expire var(--bubble-fade, .24s) ease var(--bubble-stay) forwards;
 }
-.overlay-speech[data-timed]:is(:hover, :focus-within) .overlay-bubble { animation-play-state: paused; }
+.overlay-speech:is(:hover, :focus-within) .overlay-bubble[data-timed] { animation-play-state: paused; }
 @keyframes overlay-bubble-expire { to { opacity: 0; } }
 .overlay-thinking { flex: none; border-radius: 14px; }
-.overlay-capsule, .overlay-quick, .overlay-menu, .overlay-error {
+.overlay-capsule, .overlay-quick, .overlay-error {
   position: absolute;
   left: 50%;
   transform: translateX(-50%);
@@ -286,18 +307,15 @@ html.is-overlay, .is-overlay body, .is-overlay #root { background: transparent; 
 }
 .overlay-capsule .icon-button { width: 27px; height: 25px; border-radius: 12px; }
 .overlay-capsule .icon-button > svg { width: 15px; height: 15px; }
+.overlay-capsule .icon-button[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); }
+.overlay-capsule .tool-tip-text { z-index: 2; top: auto; bottom: calc(100% + 8px); }
+.overlay-capsule .tool-tip:first-child .tool-tip-text { left: 0; translate: none; }
+.overlay-capsule .tool-tip:last-child .tool-tip-text { left: auto; right: 0; translate: none; }
+.overlay-capsule .tool-tip:has(.overlay-grip:active) > .tool-tip-text { visibility: hidden; }
+.overlay-capsule-divider { width: 1px; height: 14px; margin: 0 3px; background: var(--line); flex: none; }
 .overlay-grip { cursor: grab; touch-action: none; }
 .overlay-grip:active { cursor: grabbing; }
-.overlay-menu, .overlay-quick { bottom: 47px; }
-.overlay-menu {
-  display: grid;
-  width: max-content;
-  padding: 4px;
-  border-radius: 12px;
-}
-.overlay-menu button { display: flex; align-items: center; gap: 7px; padding: 5px 8px; border-radius: 7px; }
-.overlay-menu button:hover { background: var(--hover); }
-.overlay-menu button[aria-pressed="true"] { color: var(--accent); }
+.overlay-quick { bottom: 47px; }
 .overlay-quick {
   display: flex;
   align-items: center;
@@ -483,7 +501,8 @@ html.is-overlay, .is-overlay body, .is-overlay #root { background: transparent; 
   animation: history-slide-in .35s ease both;
 }
 @keyframes history-slide-in { from { transform: translateX(100%); } }
-.history-heading { margin: 0; padding: 6px var(--chat-gutter) 2px; font-size: 14px; font-weight: 600; }
+.history-header { display: flex; align-items: center; justify-content: space-between; padding: 6px var(--chat-gutter) 2px; }
+.history-header h2 { margin: 0; font-size: 14px; font-weight: 600; }
 .chat-dock {
   display: grid;
   gap: 8px;
@@ -504,9 +523,12 @@ html.is-overlay, .is-overlay body, .is-overlay #root { background: transparent; 
   margin-left: 54%;
   padding-top: max(8px, calc(15vh - 46px));
 }
-.heard {
+.heard-row {
+  position: relative;
   align-self: flex-end;
   max-width: 86%;
+}
+.heard {
   max-height: 14vh;
   overflow: auto;
   padding: 6px 12px;
@@ -541,6 +563,7 @@ html.is-overlay, .is-overlay body, .is-overlay #root { background: transparent; 
   clip-path: polygon(100% 0, 0 30%, 100% 100%);
 }
 .speech-card header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 6px; font-size: 12px; color: var(--accent); }
+.speech-card .message-time { margin-left: auto; }
 .speech-lines {
   max-height: 40vh;
   overflow: auto;
@@ -618,21 +641,24 @@ html.is-overlay, .is-overlay body, .is-overlay #root { background: transparent; 
 .message-tag { display: inline-flex; align-items: center; gap: 5px; padding: 0 6px; font-size: 11px; color: var(--muted); }
 .message-tag::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
 .message-time {
-  position: absolute;
-  top: 50%;
-  translate: 0 -50%;
-  padding: 0 6px;
   color: var(--stage-muted);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   opacity: 0;
   transition: opacity .15s;
+  pointer-events: none;
+}
+:is(.message-row, .heard-row) .message-time {
+  position: absolute;
+  top: 50%;
+  translate: 0 -50%;
+  padding: 0 6px;
 }
 .her .message-time { left: 100%; }
-.me .message-time { right: 100%; }
+:is(.me, .heard-row) .message-time { right: 100%; }
 .message-row:has(.message-tag) .message-time { top: calc(50% + 10px); }
-.message-row:is(:hover, :focus-within) .message-time { opacity: 1; }
+:is(.message-row, .heard-row, .speech-card):is(:hover, :focus-within) .message-time { opacity: 1; }
 .image-grid { display: flex; flex-wrap: wrap; gap: 6px; }
 .image-grid:not(:last-child) { margin-bottom: 6px; }
 .message-bubble:has(> .image-grid:only-child) { padding: 0; background: transparent; }

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react"
 import { cueToPresencePatch } from "./avatar/runtime"
 import { defaultUrl } from "./preferences"
-import type { AvatarCapabilities, AvatarCue } from "./protocol"
+import type { AvatarCapabilities } from "./protocol"
 import { useDesktop } from "./useDesktop"
 import { useLauncher, usePresence, type AvatarPatch } from "./useLauncher"
 
@@ -36,12 +36,11 @@ export function useAvatarSession(viewMode: "stage" | "overlay") {
   const running = !window.sofiaLauncher || launcher?.status === "running" || launcher?.status === "starting"
   const capabilities = sessionCapabilities({ active, running, modelUrl, loaded })
 
-  function onCue(cue: AvatarCue) {
-    const patch = cueToPresencePatch(cue, capabilities)
+  function updatePresence(patch: AvatarPatch | null) {
     if (!patch) return
     if (launcher) void launcher.updateAvatarState(patch).catch(err => desktop.reportError(err.message))
     else setBrowserState(previous => ({ ...previous, ...patch }))
   }
-  const desktop = useDesktop(url, capabilities, presence, onCue)
-  return { launcher, presence, active, desktop, url, onReady }
+  const desktop = useDesktop(url, capabilities, presence, cue => updatePresence(cueToPresencePatch(cue, capabilities)))
+  return { launcher, presence, active, desktop, url, onReady, onPoseIdle: () => updatePresence({ emotion: "neutral", blush: false, posture: "idle" }) }
 }

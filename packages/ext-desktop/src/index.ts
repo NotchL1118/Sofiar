@@ -25,6 +25,35 @@ export { listSecrets, updateSecrets } from "./home-files.ts"
 const STREAM_SKIPPED = new Set(["message_update", "tool_execution_update"])
 const NO_CAPABILITIES: AvatarCapabilities = { emotions: [], postures: [], gestures: [] }
 const DEFAULT_GLANCE_PROMPT = "这是 Owner 此刻的屏幕（前台：{app} — {title}）。如果看到值得陪 Owner 聊两句、关心或吐槽的事就自然开口；Owner 在专注或没什么特别的，就只回复 [[NO_REPLY]]，不必每次都评论。"
+const motionHints = new Map([
+  ["idle", "放松站立"], ["drowsy", "犯困"], ["peek", "探头张望"],
+  ["wave", "挥手打招呼"], ["sigh", "叹气"], ["flinch", "吓一跳"], ["nod", "点头赞同"],
+  ["shake_head", "摇头否认"], ["tilt_head", "好奇歪头"], ["headpat_enjoy", "享受摸头"],
+  ["shy_fidget", "害羞扭捏"], ["cheer", "开心欢呼"], ["think", "托腮想一想"],
+])
+// 示例刻意避开招手和欢呼：模型会照抄示例，这两个已经用得最多。
+const cueExamples = [
+  ["relaxed", "nod"], ["smug", "tilt_head", "gaze=away"], ["surprised", "think"], ["sad", "sigh", "gaze=down"], ["shy", "blush", "gaze=away"],
+]
+/** 连续这么多条桌面回复没有 Cue 时，在 Owner 的下一条消息里提醒一次。 */
+const UNCUED_REPLY_LIMIT = 3
+
+function describeExamples({ emotions, postures, gestures }: AvatarCapabilities): string {
+  const supported = new Set([...emotions, ...postures, ...gestures])
+  const usable = cueExamples.filter(tokens => tokens.every(token => token === "blush" || token.startsWith("gaze=") || supported.has(token)))
+  if (!usable.length) {
+    const fallback = [emotions.find(name => name.toLowerCase() !== "neutral"), gestures[0]].filter(name => name !== undefined)
+    usable.push(fallback.length ? fallback : ["blush"])
+  }
+  return usable.map(tokens => `[act: ${tokens.join(", ")}]`).join("、")
+}
+
+function describeMotions(names: string[]): string {
+  return names.map(name => {
+    const hint = motionHints.get(name.toLowerCase())
+    return hint ? `${name}（${hint}）` : name
+  }).join("、")
+}
 
 export interface DesktopConfig {
   /** 默认 47822 */
@@ -56,7 +85,7 @@ type ClientMessage =
 type ActiveRun = {
   id: string
   status: "thinking" | "speaking"
-  desktopSignal?: "owner" | "internal"
+  desktopSignal?: Signal["source"]
   spokeInRun: boolean
   stopped: boolean
 }
@@ -111,13 +140,19 @@ export default defineExtension<DesktopConfig>({
     const { presence } = perception
     let lastTouchWakeAt = -Infinity
     let capabilities = NO_CAPABILITIES
+    let uncuedReplies = 0
 
     const broadcast = (message: object) => {
       const data = JSON.stringify(message)
       for (const ws of clients) if (ws.readyState === ws.OPEN) ws.send(data)
     }
 
+    function hasCapabilities(): boolean {
+      return capabilities.emotions.length + capabilities.postures.length + capabilities.gestures.length > 0
+    }
+
     function broadcastCue(cue: AvatarCue): void {
+      uncuedReplies = 0
       if (cue.emotion) {
         presence.emotion = cue.emotion
         presence.blush = cue.blush ?? false
@@ -146,7 +181,9 @@ export default defineExtension<DesktopConfig>({
     }
 
     function parseBubbles(paragraphs: string[]) {
-      return paragraphs.map(text => parseLeadingCue(text, capabilities)).filter(b => b.text || b.cue)
+      return paragraphs.map(text => parseLeadingCue(text, capabilities, (token) => {
+        if (hasCapabilities()) sofia.log.warn(`形象不支持的 Cue：${token}`)
+      })).filter(b => b.text || b.cue)
     }
 
     function enqueueReply(reply: ReturnType<typeof createReply>, paragraphs: string[]): void {
@@ -160,11 +197,12 @@ export default defineExtension<DesktopConfig>({
       }
       // 同一条流的下一段可能在队列刚排空后才到达，仍是连续气泡。
       const continuation = reply.enqueued > 0
+      const proactive = run?.desktopSignal?.kind === "internal" || undefined
       reply.enqueued += visible
       void queue.enqueue(bubbles, (message) => {
         reply.sent++
-        if (reply === stream && !reply.persisted) reply.preview.push(liveItem(message))
-        broadcast({ type: "reply_end", ...message })
+        if (reply === stream && !reply.persisted) reply.preview.push({ ...liveItem(message), proactive })
+        broadcast({ type: "reply_end", ...message, proactive })
       }, continuation)
     }
 
@@ -177,6 +215,7 @@ export default defineExtension<DesktopConfig>({
     const unsubscribe = sofia.events.subscribe((e) => {
       if (e.type === "session" && !e.skipped) {
         queue.flush()
+        uncuedReplies = 0
         broadcast({ type: "session", at: e.at })
         return
       }
@@ -204,8 +243,7 @@ export default defineExtension<DesktopConfig>({
           // 以本轮实际消费的 Signal 为准，包括说话途中追加进来的 Owner 消息。
           if (e.message.role === "signal") {
             const { source } = e.message.signal
-            if (source.kind === "room" && source.room.id === ROOM.id) run.desktopSignal = "owner"
-            else if (source.kind === "internal" && source.from === "desktop") run.desktopSignal ??= "internal"
+            if (source.room?.id === ROOM.id && run.desktopSignal?.kind !== "room") run.desktopSignal = source
           }
           break
         case "turn_start":
@@ -215,7 +253,7 @@ export default defineExtension<DesktopConfig>({
           break
         case "run_end": {
           stream = undefined
-          silencedOnIdle = e.status === "ok" && run.desktopSignal === "owner" && !run.spokeInRun && !run.stopped
+          silencedOnIdle = e.status === "ok" && run.desktopSignal?.kind === "room" && !run.spokeInRun && !run.stopped
           run = undefined
           updateStatus()
           break
@@ -281,7 +319,7 @@ export default defineExtension<DesktopConfig>({
       capabilities = next
       capabilityLines = []
       const { emotions, postures, gestures } = next
-      if (!emotions.length && !postures.length && !gestures.length) return
+      if (!hasCapabilities()) return
       act = sofia.registerTool({
         name: "act",
         label: "具身演出",
@@ -305,11 +343,13 @@ export default defineExtension<DesktopConfig>({
           return { content: [{ type: "text", text: "已在桌面演出" }], details: undefined }
         },
       })
-      const example = [emotions[0], "blush", gestures[0], "gaze=away"].filter(Boolean).join(", ")
       capabilityLines = [
-        `在任一桌面气泡或 ${send.name} 的留言开头写 [act: ...]，形象会随这条气泡同时演出。例如 [act: ${example}]。`,
-        ...([["表情", emotions], ["姿态", postures], ["手势", gestures]] as const).flatMap(([label, options]) =>
-          options.length ? [`${label}：${options.join("、")}`] : []),
+        `在桌面气泡或 ${send.name} 的留言开头写 [act: ...]，形象会随这条气泡同时演出，标记不会显示给 Owner。例如 ${describeExamples(next)}。`,
+        "每次回复至少在第一条气泡写一个符合心情的表情，后面的气泡情绪有转折时再写一个。手势大约每两三次回复用一次，按内容换着用。视线也可以配合，想事情、害羞或心虚时看向别处。",
+        "人设里说的不写动作描写，指的是正文文字。[act: ...] 是你真实的身体动作，照常使用。",
+        ...(emotions.length ? [`表情：${emotions.join("、")}`] : []),
+        ...(postures.length ? [`姿态：${describeMotions(postures)}`] : []),
+        ...(gestures.length ? [`手势：${describeMotions(gestures)}`] : []),
         `脸红：blush 或 no_blush；视线：gaze=${AVATAR_GAZES.join("|")}；距离：distance=${AVATAR_DISTANCES.join("|")}。`,
         `只想用身体语言回应，或在关注其他 Room 时想让桌面形象演出，可以调用 ${act.name}，然后只回复 [[NO_REPLY]]。`,
       ]
@@ -379,7 +419,8 @@ export default defineExtension<DesktopConfig>({
     }
 
     sofia.on("context", ({ messages }) => {
-      if (!clients.size || !messages.length || run?.desktopSignal) return
+      const source = run?.desktopSignal
+      if (!clients.size || !messages.length || source?.kind === "room" || source?.from === "desktop") return
       const last = messages.findLast(m => m.role === "signal" || m.role === "user")
       if (!last) return
       const note = `[桌面状态：${perception.describe(Date.now())}]`
@@ -395,6 +436,8 @@ export default defineExtension<DesktopConfig>({
         if (room.id !== ROOM.id || run?.stopped) return
         // 入队即返回，下一 Turn 的 deliver 不会被前一 Turn 的停顿挡住。
         const reply = stream ?? createReply()
+        if (splitMessages(text).some(paragraph => parseLeadingCue(paragraph, capabilities).cue)) uncuedReplies = 0
+        else if (hasCapabilities()) uncuedReplies++
         enqueueReply(reply, stream ? stream.splitter.flush() : splitMessages(text))
         if (reply.sent < reply.enqueued) trackPersistedReply(reply)
         stream = undefined
@@ -450,6 +493,10 @@ export default defineExtension<DesktopConfig>({
       for (const image of images) content.push({ type: "image", ...image })
       // sender 恒为 Owner，握手时已检查本机 Host 与 Origin。
       const notes = clients.size ? [`桌面形象：${perception.describe(at, true)}`] : []
+      if (hasCapabilities() && uncuedReplies >= UNCUED_REPLY_LIMIT) {
+        uncuedReplies = 0
+        notes.push("你最近几条桌面回复都没有带 [act: ...]，形象一直没动。这次记得配上表情或手势。")
+      }
       if (extraNote) notes.push(extraNote)
       sofia.signal({
         id, at, source: { kind: "room", room: ROOM, sender: { id: "owner", name: "Owner", isOwner: true } },
@@ -474,7 +521,11 @@ export default defineExtension<DesktopConfig>({
       switch (message?.type) {
         case "hello": {
           const caps = message.capabilities
-          setCapabilities({ emotions: names(caps?.emotions), postures: names(caps?.postures), gestures: names(caps?.gestures) })
+          setCapabilities({
+            emotions: names(caps?.emotions),
+            postures: names(caps?.postures).filter(name => name.toLowerCase() !== "think"),
+            gestures: names(caps?.gestures),
+          })
           readPresence(message.presence)
           sendHistory(ws, historyLimit(message.historyLimit))
           ws.send(JSON.stringify({ type: "run_state", status }))

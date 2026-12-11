@@ -3,10 +3,10 @@ import { createVRMAnimationClip } from '@pixiv/three-vrm-animation'
 
 // Right-hand panels sample two beats; their percentages are also recorded in QA.
 const probes = {
-  idle: [.1, .72], think: [.18, .62], crossed_arms: [.2, .65], drowsy: [.12, .50],
-  peek: [.18, .58], wave: [.33, .59], stretch: [.23, .53], sigh: [.25, .63], flinch: [.23, .52],
+  idle: [.1, .72], think: [.18, .62], drowsy: [.12, .50],
+  peek: [.18, .58], wave: [.31, .40], sigh: [.25, .63], flinch: [.13, .36],
   nod: [.105, .285], shake_head: [.215, .474], tilt_head: [.105, .54], headpat_enjoy: [.435, .615],
-  shy_fidget: [.35, .64], cheer: [.135, .335],
+  shy_fidget: [.25, .59], cheer: [.12, .40],
 }
 
 function frame(camera, points, degrees, margin) {
@@ -73,8 +73,7 @@ export function createMotionSheet(count) {
       frame(camera, points, degrees, margin)
     }
     const [first, second] = probes[name]
-    const hero = name === 'flinch' ? first : second
-    const heroSeconds = sample(hero)
+    const heroSeconds = sample(second)
     const heroWidth = 172
     const bounds = new THREE.Box3().setFromObject(vrm.scene, true)
     const heroAngle = name === 'peek' ? 145 : 12
@@ -112,7 +111,7 @@ export function createMotionSheet(count) {
         points = [...crown, chest.clone().add(new THREE.Vector3(0, -.035, 0)), bone('leftShoulder'), bone('rightShoulder')]
         for (const side of ['left', 'right']) {
           const hand = bone(side + 'Hand')
-          if (hand.y >= chest.y - .035 || ['shy_fidget', 'cheer'].includes(name)) {
+          if (hand.y >= chest.y - .035 || ['flinch', 'shy_fidget', 'cheer'].includes(name)) {
             const fingers = ['Thumb', 'Index', 'Middle', 'Ring', 'Little'].map(finger => bone(side + finger + 'Distal'))
             points.push(...boxCorners(new THREE.Box3().setFromPoints([hand, ...fingers]).expandByScalar(.016)))
           }

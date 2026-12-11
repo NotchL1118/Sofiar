@@ -8,6 +8,7 @@ from PIL import Image
 from evening_textiles import refresh_embroidery
 from evening_trim import rebuild_evening_trim
 from glb import GLB
+from gown import cut_gown
 
 
 def refresh(source, thumbnail=None):
@@ -15,7 +16,8 @@ def refresh(source, thumbnail=None):
     meta = model.j['extensions']['VRMC_vrm']['meta']
     if meta.get('name') != 'Sofia · 孔雀蓝星绣礼装':
         raise ValueError('Expected the released Sofia Atelier model')
-    rebuild_evening_trim(model)
+    form = cut_gown(model)
+    rebuild_evening_trim(model, form)
     refresh_embroidery(model)
     if thumbnail:
         with Image.open(thumbnail) as render:

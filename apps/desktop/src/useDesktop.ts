@@ -5,7 +5,7 @@ import {
 } from "./protocol"
 
 export type Connection = "idle" | "connecting" | "offline" | "online"
-type OverlayBubble = Pick<ChatItem, "id" | "role" | "text">
+type OverlayBubble = Pick<ChatItem, "id" | "role" | "text" | "images" | "proactive">
 
 function wirePresence({ mode, posture, emotion, blush, dnd }: AvatarPresence): AvatarPresence {
   return { mode, posture, emotion, blush, dnd }
@@ -31,8 +31,8 @@ export function useDesktop(url: string, capabilities: AvatarCapabilities | null,
     setOverlayBubbles(previous => previous.filter(bubble => bubble.id !== id))
   }
   useEffect(() => {
-    if (presence?.dnd) setOverlayBubbles([])
-  }, [presence?.dnd])
+    if (presence?.dnd || presence?.mode === "stage") setOverlayBubbles([])
+  }, [presence?.dnd, presence?.mode])
 
   useEffect(() => {
     dispatch({ type: "reset" })
@@ -73,15 +73,14 @@ export function useDesktop(url: string, capabilities: AvatarCapabilities | null,
             setLastCue(previous => ({ cue: frame.cue, key: (previous?.key ?? 0) + 1 }))
             break
           case "reply_end":
-            receiveBubble({ id: crypto.randomUUID(), role: "her", text: frame.text })
+            receiveBubble({ id: crypto.randomUUID(), role: "her", text: frame.text, proactive: frame.proactive || undefined })
             setArticulating(true)
             clearTimeout(mouthTimer)
             mouthTimer = setTimeout(() => setArticulating(false), Math.min(4500, 300 + frame.text.length * 85))
             break
           case "user_message": {
             const { id, role, text, images } = frame.item
-            const summary = images?.length ? [text, `[${images.length} 张图片]`].filter(Boolean).join("\n") : text
-            receiveBubble({ id, role, text: summary })
+            if (text || images?.length) receiveBubble({ id, role, text, images: images?.length ? images : undefined })
             break
           }
           case "history":
@@ -148,6 +147,7 @@ export function useDesktop(url: string, capabilities: AvatarCapabilities | null,
   function say(text: string, images: ChatImage[]) {
     const clientId = crypto.randomUUID()
     if (!transmit({ type: "say", text, images, clientId })) return false
+    setOverlayBubbles(previous => previous.filter(bubble => !bubble.proactive))
     dispatch({ type: "optimistic", clientId, text, images, at: Date.now() })
     return true
   }

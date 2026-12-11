@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from "react-dom/server"
-import { expect, it, vi } from "vitest"
+import { expect, it, onTestFinished, vi } from "vitest"
 import { ChatStream } from "../src/ChatStream"
 import { currentTurn, SpeechCard } from "../src/SpeechCard"
 import { initialChatState, type ChatItem, type ChatState } from "../src/protocol"
@@ -56,6 +56,20 @@ it("shows the Owner's text and image above Sofia's formatted replies", () => {
   const proactive = render([owner, reply, note])
   expect(proactive).toContain("主动留言")
   expect(proactive).not.toContain("看这里")
+})
+
+it("dates the Owner bubble and the latest reply, including the day for older messages", () => {
+  const yesterday = new Date(2026, 11, 9, 23, 58)
+  const today = new Date(2026, 11, 10, 8, 5)
+  vi.useFakeTimers({ now: today })
+  onTestFinished(() => { vi.useRealTimers() })
+  const html = render([{ ...owner, at: yesterday.getTime() }, reply, { ...more, at: today.getTime() }])
+  expect(html).toMatch(/class="heard"[^>]*tabindex="0"/i)
+  expect(html).toMatch(/class="speech-card"[^>]*tabindex="0"/i)
+  expect(html).toContain(`dateTime="${yesterday.toISOString()}">2026年12月9日 23:58</time>`)
+  expect(html).toContain(`dateTime="${today.toISOString()}">08:05</time></header>`)
+  expect(html.match(/<time /g)).toHaveLength(2)
+  expect(render([owner], { runState: "thinking" })).not.toMatch(/<header>.*?<time .*?<\/header>/s)
 })
 
 it("shows thinking, empty, silence, and reconnect states in the card", () => {

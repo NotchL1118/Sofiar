@@ -2,7 +2,7 @@ import { useEffect, useEffectEvent, useRef, type RefObject } from "react"
 import { createVrmAvatar, type AvatarViewState, type VrmAvatar } from "./avatar/vrm-avatar"
 import type { AvatarCapabilities, AvatarCue, AvatarTouch } from "./protocol"
 
-export type AvatarHandle = Pick<VrmAvatar, "hitTest" | "applyDragVelocity">
+export type AvatarHandle = Pick<VrmAvatar, "hitTest" | "pointAt" | "applyDragVelocity">
 
 export interface AvatarViewProps {
   mode: "stage" | "overlay"
@@ -12,15 +12,17 @@ export interface AvatarViewProps {
   lastCue: { cue: AvatarCue, key: number } | null
   onReady: (capabilities: AvatarCapabilities) => void
   onTouch: (touch: AvatarTouch) => void
+  onPoseIdle: () => void
   handleRef?: RefObject<AvatarHandle | null>
 }
 
-export function AvatarView({ mode, modelUrl, view, initialCue, lastCue, onReady, onTouch, handleRef }: AvatarViewProps) {
+export function AvatarView({ mode, modelUrl, view, initialCue, lastCue, onReady, onTouch, onPoseIdle, handleRef }: AvatarViewProps) {
   const host = useRef<HTMLDivElement>(null)
   const avatar = useRef<VrmAvatar | null>(null)
   const touched = useEffectEvent(onTouch)
+  const poseIdle = useEffectEvent(onPoseIdle)
   const mount = useEffectEvent(() => createVrmAvatar(host.current!, {
-    modelUrl, mode, view, initialCue, onReady, onTouch: touched,
+    modelUrl, mode, view, initialCue, onReady, onTouch: touched, onPoseIdle: poseIdle,
     motionsBaseUrl: window.sofiaLauncher ? "sofia-asset://builtin/motions/" : "./assets/avatar/motions/",
   }))
   const syncView = useEffectEvent(() => avatar.current!.setView(view))
@@ -35,7 +37,7 @@ export function AvatarView({ mode, modelUrl, view, initialCue, lastCue, onReady,
       vrm.dispose()
     }
   }, [modelUrl, mode, handleRef])
-  useEffect(() => { syncView() }, [view.visible, view.runState, view.speaking, view.theme, view.stageSide, view.framing, view.snappedEdge])
+  useEffect(() => { syncView() }, [view.visible, view.runState, view.speaking, view.theme, view.stageSide, view.framing, view.snappedEdge, view.followPointer])
   useEffect(() => {
     if (lastCue) avatar.current!.applyCue(lastCue.cue)
   }, [lastCue])

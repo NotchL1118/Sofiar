@@ -97,7 +97,7 @@ def blend_quaternions(a, b, t):
 
 
 # Each row defines a bone, its parent and its local bind offset in metres.
-# The shared authoring rig gives the eight body clips a stable retargeting basis.
+# The shared authoring rig gives the body clips a stable retargeting basis.
 with Path(__file__).with_name('authoring_rig.json').open(encoding='utf-8') as rig_file:
     authoring_joints = json.load(rig_file)
 HUMAN_PARENTS = {name: parent for name, parent, *_ in authoring_joints}

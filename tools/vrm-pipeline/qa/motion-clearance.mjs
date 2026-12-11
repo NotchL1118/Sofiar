@@ -225,9 +225,10 @@ function surfaces(vrm) {
             const origin = positions[side + 'UpperArm'], elbow = positions[side + 'LowerArm']
             const axis = v3().subVectors(elbow, origin)
             const along = v.subVectors(center, origin).dot(axis) / axis.lengthSq()
-            // The cap is sewn into the bodice and directly covered by the
-            // collar. Mark only this upper third as a shared attachment area.
-            const part = along < 0.34 ? 'Cap' : 'Arm'
+            // The cap is sewn into the bodice. Below a hanging arm the underarm
+            // cloth also folds against the side seam, out of sight, so the shared
+            // attachment area ends just above the middle of the upper arm.
+            const part = along < 0.48 ? 'Cap' : 'Arm'
             region = side + (type === 'sleeve' ? 'Sleeve' : 'Skin') + part
           } else region = side + (joint === 'Hand' ? 'Palm' : 'Fingers')
           trackedBones.add(dominant)
@@ -249,10 +250,31 @@ function surfaces(vrm) {
   return { roots, update, probes, trackedBones: [...trackedBones].sort() }
 }
 
+// A shoulder bends smoothly only when rings of cloth surround the joint. One long
+// panel bridging bodice and sleeve tears into a notch when the arm goes back.
+const MAX_SHOULDER_EDGE = 0.030, SHOULDER_RADIUS = 0.07
+
+function longestShoulderEdge(vrm, roots) {
+  const joints = ['left', 'right'].map(side => vrm.humanoid.getRawBoneNode(side + 'UpperArm').getWorldPosition(v3()))
+  let longest = 0
+  function visit(node) {
+    if (!node.tris) { visit(node.left); visit(node.right); return }
+    for (const { a, b, c, center } of node.tris) {
+      if (!joints.some(joint => joint.distanceTo(center) < SHOULDER_RADIUS)) continue
+      // Ignore the diagonal of each quad: its longest edge depends on triangulation.
+      longest = Math.max(longest, [a.distanceTo(b), b.distanceTo(c), c.distanceTo(a)].sort((x, y) => x - y)[1])
+    }
+  }
+  for (const [region, root] of roots) if (region === 'bodice' || region.endsWith('SleeveCap')) visit(root)
+  return longest
+}
+
 export function checkMotionClearance(vrm, clips, check) {
   const saved = vrm.humanoid.getNormalizedPose()
   vrm.humanoid.resetNormalizedPose(); vrm.update(0); vrm.scene.updateMatrixWorld(true)
   const { roots, update, probes, trackedBones } = surfaces(vrm)
+  const shoulderEdge = longestShoulderEdge(vrm, roots)
+  check(shoulderEdge < MAX_SHOULDER_EDGE, 'cloth panel of ' + (shoulderEdge * 1000).toFixed(1) + ' mm spans the shoulder joint')
   const garments = ['bow', 'collar', 'bodice', 'sash', 'outerSkirt', 'underskirt']
   const pairs = []
   for (const [actor] of roots) if (/^(left|right)/.test(actor)) for (const garment of garments) {
@@ -274,7 +296,7 @@ export function checkMotionClearance(vrm, clips, check) {
   for (const name of [...garments, ...['left', 'right'].flatMap(s => ['Palm', 'Fingers', 'SleeveArm', 'SleeveCap'].map(n => s + n))]) {
     if (!roots.has(name)) throw new Error('Missing Atelier clearance surface: ' + name)
   }
-  const report = { fps: 30, crossingToleranceMm: EPS * 1000, interiorProbeVertices: probes.length, trackedBones,
+  const report = { fps: 30, longestShoulderEdgeMm: +(shoulderEdge * 1000).toFixed(2), crossingToleranceMm: EPS * 1000, interiorProbeVertices: probes.length, trackedBones,
     triangles: Object.fromEntries([...roots].map(([key, root]) => [key, root.count])), motions: {} }
   try {
     for (const [name, animation] of clips) {

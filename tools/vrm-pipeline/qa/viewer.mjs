@@ -256,7 +256,7 @@ function checkExpressions(vrm, studio, check, sheet) {
   sheet.add('neutral', studio.renderer.domElement)
   const deltas = {}
   const mouthPoses = []
-  for (const name of [...requiredPresets.filter(n => n !== 'neutral'), 'blush', ...['shy', 'sleepy', 'smug'].filter(n => manager.getExpression(n))]) {
+  for (const name of [...requiredPresets.filter(n => n !== 'neutral'), 'blush', ...['shy', 'sleepy', 'smug', 'smugWink'].filter(n => manager.getExpression(n))]) {
     const pose = sample([name])
     deltas[name] = difference(base, pose)
     check(deltas[name] > 2, 'visible expression: ' + name)
@@ -310,8 +310,8 @@ function checkMotion(vrm, motion, name, check, idleClip) {
   const start = new Map()
   let maxTravel = 0, maxHeadAngle = 0
   const startHead = new THREE.Quaternion()
-  let highestHand = -Infinity, highestBothHands = -Infinity, nearestFace = Infinity, furthestCrossing = -Infinity
-  const measured = interactivePoses.has(name)
+  let highestHand = -Infinity, nearestFace = Infinity
+  const measured = interactivePoses.has(name) || name === 'flinch'
   const samples = measured ? Math.round(clip.duration * 30) : 12
   const headPoses = []
   const forward = new THREE.Vector3(), up = new THREE.Vector3()
@@ -328,22 +328,25 @@ function checkMotion(vrm, motion, name, check, idleClip) {
     const head = pos(raw(vrm, 'head'))
     const left = pos(raw(vrm, 'leftHand')), right = pos(raw(vrm, 'rightHand'))
     highestHand = Math.max(highestHand, Math.max(left.y, right.y) / head.y)
-    highestBothHands = Math.max(highestBothHands, Math.min(left.y, right.y) / head.y)
     nearestFace = Math.min(nearestFace, Math.min(head.distanceTo(left), head.distanceTo(right)) / head.y)
-    furthestCrossing = Math.max(furthestCrossing, (right.x - left.x) / head.y)
     const headRotation = raw(vrm, 'head').getWorldQuaternion(new THREE.Quaternion())
     if (!i) startHead.copy(headRotation)
     maxHeadAngle = Math.max(maxHeadAngle, startHead.angleTo(headRotation))
     if (measured) {
       const relative = headRotation.multiply(startHead.clone().invert())
+      const hips = pos(raw(vrm, 'hips'))
+      const chest = pos(raw(vrm, 'upperChest'))
+      const leftElbow = pos(raw(vrm, 'leftLowerArm')), rightElbow = pos(raw(vrm, 'rightLowerArm'))
       forward.set(0, 0, 1).applyQuaternion(relative)
       up.set(0, 1, 0).applyQuaternion(relative)
       const degrees = THREE.MathUtils.radToDeg
       headPoses.push({ pitch: degrees(Math.asin(-forward.y)), yaw: degrees(Math.atan2(forward.x, forward.z)),
-        roll: degrees(Math.atan2(-up.x, up.y)), hipsY: pos(raw(vrm, 'hips')).y,
+        roll: degrees(Math.atan2(-up.x, up.y)), hipsY: hips.y,
         handGap: pos(raw(vrm, 'leftIndexDistal')).distanceTo(pos(raw(vrm, 'rightIndexDistal'))),
-        handsBehind: Math.min(pos(raw(vrm, 'hips')).z-left.z, pos(raw(vrm, 'hips')).z-right.z),
-        handsForward: Math.min(left.z, right.z), lowerHandY: Math.min(left.y, right.y) })
+        handsBehind: hips.z - Math.max(left.z, right.z), handsForward: Math.min(left.z, right.z) - chest.z,
+        leftAboveHead: left.y - head.y, rightAboveHead: right.y - head.y,
+        lowerHandAboveChest: Math.min(left.y, right.y) - chest.y,
+        wristsAboveElbows: Math.min(left.y - leftElbow.y, right.y - rightElbow.y) })
     }
   }
   check(maxTravel > 0.0001 || maxHeadAngle > 0.002, 'measurable animation motion: ' + name)
@@ -352,14 +355,21 @@ function checkMotion(vrm, motion, name, check, idleClip) {
     check(start.get('leftHand').y < start.get('head').y * 0.8, 'idle lowers arms from T-pose')
   }
   if (name === 'think') check(nearestFace < 0.22, 'think brings a hand toward the face')
-  if (name === 'crossed_arms') check(furthestCrossing > 0.015, 'crossed arms overlap across the chest')
   if (name === 'wave') check(highestHand > 0.93, 'wave lifts a hand beside the face')
-  if (name === 'stretch') check(highestBothHands > 1.05, 'stretch raises both hands above the head')
   const poseSamples = {}
   if (measured) {
     const range = key => [Math.min(...headPoses.map(v => v[key])), Math.max(...headPoses.map(v => v[key]))].map(round)
     for (const key of ['pitch', 'yaw', 'roll']) poseSamples[key + 'Degrees'] = range(key)
     const at = fraction => headPoses[Math.round(fraction * samples)]
+    // A single frame at an extreme does not make a gesture readable at playback speed.
+    const holdSeconds = matches => {
+      let run = 0, longest = 0
+      for (const frame of headPoses) {
+        run = matches(frame) ? run + 1 : 0
+        longest = Math.max(longest, run)
+      }
+      return round(Math.max(0, longest - 1) * clip.duration / samples)
+    }
     if (name === 'nod') {
       const dips = headPoses.filter((v, i) => i && i < samples && v.pitch > 6 && v.pitch > headPoses[i-1].pitch && v.pitch >= headPoses[i+1].pitch)
       poseSamples.downwardNods = dips.length
@@ -373,12 +383,16 @@ function checkMotion(vrm, motion, name, check, idleClip) {
     } else if (name === 'peek') {
       poseSamples.minimumHandsBehindHipsMetres = range('handsBehind')[0]
       check(poseSamples.minimumHandsBehindHipsMetres > .07, 'peek keeps both hands behind the hips')
+    } else if (name === 'flinch') {
+      poseSamples.guardSeconds = holdSeconds(p => p.lowerHandAboveChest > -.07 && p.handsForward > .07 && p.wristsAboveElbows > .04)
+      check(poseSamples.guardSeconds > .35, 'flinch holds both hands in front of the chest with elbows down')
     } else if (name === 'shy_fidget') {
-      poseSamples.fingertipGapMetres = round(at(.52).handGap)
-      check(at(.52).handGap < .10 && at(.52).handsForward > .10, 'shy_fidget brings hands together in front')
+      poseSamples.handsTogetherSeconds = holdSeconds(p => p.handGap < .08 && p.handsForward > .07 && p.pitch > 5)
+      check(poseSamples.handsTogetherSeconds > .55, 'shy_fidget keeps hands together in front while looking down')
     } else if (name === 'cheer') {
       poseSamples.hipBounceMetres = round(range('hipsY')[1] - range('hipsY')[0])
-      check(at(.335).lowerHandY - at(0).lowerHandY > .24 && poseSamples.hipBounceMetres > .009, 'cheer raises both hands and bounces')
+      poseSamples.raisedFistSeconds = holdSeconds(p => p.rightAboveHead > .05 && p.leftAboveHead < -.10)
+      check(poseSamples.raisedFistSeconds > .3 && poseSamples.hipBounceMetres > .009, 'cheer dips and raises one fist overhead')
     }
   }
   action.stop()

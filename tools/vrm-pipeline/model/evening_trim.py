@@ -2,11 +2,16 @@
 from math import cos, pi, sin
 
 import numpy as np
+from scipy.spatial import cKDTree
 from PIL import Image
+
+from bodice import EASE, neckline
 
 
 
 TAU = 2 * pi
+# Depth of her natural waist. The small of the back curves well forward of the hips.
+WAIST_Z = .036
 
 
 def unit(v):
@@ -174,64 +179,82 @@ def color(g, name, rgb, shade, outline=0):
     return index
 
 
-def collar(g, torso, binding, crew, ivory, ecru, gold):
+def collar(g, form, ivory, ecru, gold):
+    """A rounded two-piece collar rolled over the neck stand and laid on the shoulders.
+
+    Each piece is drafted by walking outwards over the fitted cloth from the neckline,
+    so its width is true along the shoulder slope and every point borrows the weights of
+    the cloth directly beneath it."""
     top = Surface(g, 'Sofia • ivory rounded evening collar')
     facing = Surface(g, 'Sofia • collar underlap')
     cord = Surface(g, 'Sofia • antique gold collar piping')
-    for side in (-1, 1):
-        # The front pair opens beneath the brooch. The longest part of each
-        # lobe falls over the clavicle, narrowing to a shallow collar at the nape.
-        angles = np.linspace(.022, pi-.006, 53) * side
-        # Project all three fitted garments along the direction that lifts the
-        # silk off the chest. The knit rises over its seam before turning down;
-        # its high point falls between the nominal collar stations.
-        support = []
-        for angle in angles:
-            outward = unit([.6*sin(angle), 1., .75*cos(angle)])
-            tangent = unit([cos(angle), 0., -sin(angle)])
-            plane = np.stack([tangent, unit(np.cross(outward, tangent))], axis=1)
-            envelope = [(Pattern.project(pattern.points @ plane), pattern.points @ outward)
-                        for pattern in (torso, crew, binding)]
-            support.append((outward, plane, envelope))
-        upper_rows, facing_rows = [], []
-        for layer, rows in [('facing', facing_rows), ('top', upper_rows)]:
-            for width in (0., .12, .22, .34, .43, .47, .53, .58, .62, .70, .80, .90, 1.):
-                row = []
-                for angle, (outward, plane, envelope) in zip(angles, support):
-                    front = max(0., cos(angle))
-                    lobe = sin(min(abs(angle)/.58, 1.) * pi/2)**.90
-                    armhole = np.clip((.975 - abs(angle)) / .24, 0., 1.)
-                    armhole = armhole * armhole * (3 - 2*armhole)
-                    hem = .065 + .222 * front**3 * (.23+.77*lobe) * armhole
-                    hem += (.007 if layer == 'facing' else 0.)
-                    # Following the cross-section through the raised crew seam
-                    # keeps the separate collar seated when the shoulders move.
-                    if width < .22:
-                        sample = binding.sample(angle, .1399 * width/.22)
-                    elif width < .47:
-                        sample = crew.sample(angle, .1399 * (width-.22)/.25)
-                    elif width < .62:
-                        end = torso.sample(angle, .060)
-                        sample = mix_samples(crew.sample(angle, .1399), end, (width-.47)/.15)
-                    else:
-                        sample = torso.sample(angle, .060 + (hem-.060)*(width-.62)/.38)
-                    point, weights = sample
-                    start_depth = point @ outward
-                    front_depth = start_depth
-                    for edges, depths in envelope:
-                        hits, bary = Pattern.intersections(edges, point @ plane)
-                        if len(hits):
-                            intersections = np.sum(depths[hits] * bary[hits], axis=1)
-                            local = intersections[intersections < start_depth + .022]
-                            if len(local):
-                                front_depth = max(front_depth, local.max())
-                    lift = (.00225 if layer == 'top' else .0009) + .0012*sin(pi*width)
-                    row.append((point + (front_depth-start_depth+lift)*outward, weights))
-                rows.append(row)
-        strip(top, upper_rows, reverse=side==1)
-        strip(facing, facing_rows, reverse=side==1)
-        piping(cord, upper_rows[-1], .0011)
-        # The collar opens cleanly above the knot. Piping ends at its tips.
+    garment = Pattern(g, 'Sofia • seamless relaxed-shoulder pullover')
+    cloth = cKDTree(garment.points.reshape(-1, 3))
+    bones = garment.bones.reshape(-1, 4)
+    influence = garment.weights.reshape(-1, 4)
+
+    def weights_at(p):
+        distance, index = cloth.query(p, k=6)
+        near = 1/(distance+.0015)**2
+        near /= near.sum()
+        result = {}
+        for i, share in zip(index, near):
+            for bone, weight in zip(bones[i], influence[i]):
+                if weight > 0:
+                    result[bone] = result.get(bone, 0.) + float(share*weight)
+        return result
+
+    ring = neckline(form)
+    around = TAU*np.arange(len(ring)+1)/len(ring)
+    closed = np.concatenate([ring, ring[:1]])
+    steps = 11
+    angles = np.concatenate([np.linspace(.035, .62, 19), np.linspace(.62, pi, 34)[1:]])
+    base = np.stack([np.interp(angles, around, closed[:, k]) for k in range(3)], 1)
+    outward = np.stack([np.sin(angles)/.052, 0*angles, np.cos(angles)/.041], 1)
+    outward /= np.linalg.norm(outward, axis=1)[:, None]
+    # Rounded front corners, the fullest point over the collarbone, a little less at the nape.
+    opening = np.clip((angles-.035)/.50, 0, 1)
+    corner = np.sqrt(1-(1-opening)**2)
+    width = (.0440 + .0075*np.exp(-((angles-.55)/.42)**2) - .0040*np.exp(-((angles-1.5)/.35)**2))*(.36+.64*corner)
+    # Fan the front edge towards the shoulder so the two halves part below the bow.
+    lead = outward + np.stack([.55*np.exp(-(angles/.30)**2), 0*angles, 0*angles], 1)
+    lead /= np.linalg.norm(lead, axis=1)[:, None]
+
+    # The trapezius rises steeply beside the neck, so the roll clears it along the surface normal.
+    lift = form.normal(base)
+    # Both layers are one piece of sewing: the facing moves with the silk lying on it.
+    sewn = {}
+    for surface, rise, inset in [(top, .0048, 0.), (facing, .0022, 0.)]:
+        rows = [base - .0064*outward + [0, -.0030, 0], base - .0042*outward + [0, .0088, 0],
+                base + (.0030+rise*.3)*lift + [0, .0080, 0],
+                base + .0036*outward + (.0045+rise*.4)*lift + [0, .0042, 0]]
+        walk = form.seat(base + .0062*outward, EASE+rise+.0016)
+        rows.append(walk.copy())
+        for k in range(1, steps+1):
+            normal = form.normal(walk)
+            ahead = lead - np.sum(lead*normal, 1)[:, None]*normal
+            ahead /= np.linalg.norm(ahead, axis=1)[:, None]
+            walk = walk + ahead*((width-inset-.0062)/steps)[:, None]
+            # A soft swell between roll line and edge catches the light like pressed silk.
+            swell = .0016*sin(pi*(k/steps)**.8) + .0016*(1-k/steps)
+            # The shoulder tip lifts a little fold of cloth whenever an arm goes back.
+            swell = swell + .0016*(k/steps)*np.exp(-((angles-1.25)/.40)**2)
+            walk = form.seat(walk, EASE+rise+swell, 2)
+            rows.append(walk.copy())
+        rows = np.array(rows)
+        # Keep the cloth's own pleats from printing through the silk.
+        for _ in range(3):
+            rows[4:, 1:-1] = .5*rows[4:, 1:-1] + .25*(rows[4:, :-2]+rows[4:, 2:])
+        for side in (-1, 1):
+            placed = rows*[side, 1, 1]
+            if surface is top:
+                sewn[side] = [[weights_at(point) for point in row] for row in placed]
+            grid = [list(zip(row, weights)) for row, weights in zip(placed, sewn[side])]
+            # Only the turned edge of the facing is ever in sight.
+            strip(surface, grid[-5:] if surface is facing else grid, reverse=side == 1)
+            if surface is top:
+                edge = [row[0] for row in grid[4:]] + grid[-1][1:]
+                piping(cord, edge, .00105)
     facing.store(ecru)
     top.store(ivory)
     cord.store(gold)
@@ -300,7 +323,7 @@ def bow(g, torso, wine, wine_edge, gold, amber):
     selvage = Surface(g, 'Sofia • wine ribbon selvedge')
     bezel = Surface(g, 'Sofia • brooch gold setting')
     stone = Surface(g, 'Sofia • honey amber cabochon')
-    anchor, weights = torso.sample(0, .16)
+    anchor, weights = torso.sample(0, .035)
     center = np.array([0., anchor[1]+.008, anchor[2]+.0055])
 
     def front(x, y, relief):
@@ -352,16 +375,16 @@ def waist(g, band, torso, skirt, leather, gold, amber):
     clasp = Surface(g, 'Sofia • filigree waist fastening')
     stone = Surface(g, 'Sofia • amber waist fastening')
     rows = []
-    for row_v in [.125, .118, .108, .042, .034, .028]:
+    for row_v in [.1395, .133, .122, .018, .007, .0005]:
         row = []
         for angle in np.linspace(0, TAU, 97):
             point, weights = band.sample(angle, row_v)
             radial = np.array([sin(angle), 0., cos(angle)])
-            spine = np.array([0., point[1], .010])
+            spine = np.array([0., point[1], WAIST_Z])
             radius = (point-spine) @ radial
-            outside = max(radius, torso.radial_depth(angle, point[1], .010),
-                          skirt.radial_depth(angle, point[1], .010))
-            bulge = .0016 if .034 <= row_v <= .118 else .0006
+            outside = max(radius, torso.radial_depth(angle, point[1], WAIST_Z),
+                          skirt.radial_depth(angle, point[1], WAIST_Z))
+            bulge = .0016 if .007 <= row_v <= .133 else .0006
             row.append((point + radial*(outside-radius+bulge), weights))
         rows.append(row)
     strip(sash, rows)
@@ -410,12 +433,25 @@ def petticoat(g, skirt, ivory, ecru):
     hem.store(ecru)
 
 
-def rebuild_evening_trim(g):
+def ink(g):
+    """Give the gown the fine contour line that her skin and shoes already have."""
+    for name, width, line in [
+            ('Peacock silk knit • embroidered bodice', .00062, (.010, .030, .042)),
+            ('Peacock silk knit • embroidered sleeve', .00062, (.010, .030, .042)),
+            ('Peacock ribbing • couched wristbands', .00050, (.010, .030, .042)),
+            ('Midnight velvet • gold palmette border', .00062, (.008, .014, .032)),
+            ('Sofia • warm ivory silk', .00050, (.170, .085, .050)),
+            ('Sofia • cordovan sash leather', .00050, (.060, .012, .018)),
+            ('Sofia • garnet silk loop faces', .00050, (.060, .010, .018))]:
+        _, material = g.named_material(name)
+        material['extensions']['VRMC_materials_mtoon'].update(
+            outlineWidthMode='worldCoordinates', outlineWidthFactor=width, outlineColorFactor=list(line), outlineLightingMixFactor=.3)
+
+
+def rebuild_evening_trim(g, form):
     torso = Pattern(g, 'Sofia • seamless relaxed-shoulder pullover')
     skirt = Pattern(g, 'Sofia • six-gore denim skirt')
     band = Pattern(g, 'Sofia • ribbed waistband')
-    crew = Pattern(g, 'Sofia • ribbed crew neck')
-    binding = Pattern(g, 'Sofia • inset cotton collar')
     ivory = color(g, 'Sofia • warm ivory silk', (246,236,215), (225,204,179))
     ecru = color(g, 'Sofia • shaded silk facing', (221,199,163), (182,151,119))
     gold = color(g, 'Sofia • antique gold braid', (220,178,99), (170,126,66))
@@ -423,7 +459,8 @@ def rebuild_evening_trim(g):
     wine_edge = color(g, 'Sofia • wine satin edge', (167,66,82), (111,39,60))
     leather = color(g, 'Sofia • cordovan sash leather', (105,48,56), (71,32,46))
     amber = color(g, 'Sofia • amber cabochon', (214,132,45), (157,80,25))
-    collar(g, torso, binding, crew, ivory, ecru, gold)
+    collar(g, form, ivory, ecru, gold)
     bow(g, torso, wine, wine_edge, gold, amber)
     waist(g, band, torso, skirt, leather, gold, amber)
     petticoat(g, skirt, ivory, ecru)
+    ink(g)

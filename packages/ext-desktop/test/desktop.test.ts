@@ -85,7 +85,7 @@ async function boot(onDisk = false, beforeDesktop: ExtensionDef[] = [], config: 
   return { ...t, connect, heartbeat, server, signals }
 }
 
-const capabilities = { emotions: ["happy", "angry"], postures: ["idle", "drowsy", "crossed_arms"], gestures: ["wave"] }
+const capabilities = { emotions: ["happy", "angry"], postures: ["idle", "drowsy", "peek"], gestures: ["wave"] }
 
 const screenImage = { data: "AA==", mimeType: "image/jpeg" }
 const screenAt = Date.UTC(2026, 10, 10, 12)
@@ -355,7 +355,7 @@ it("动作工具和气泡指令都更新下一句的状态，新表情可以清�
   const c = await t.connect()
   c.send({ type: "hello", capabilities, presence: { mode: "stage", posture: "idle", blush: false } })
   t.reply(
-    fauxAssistantMessage([fauxToolCall("desktop_act", { posture: "crossed_arms", emotion: "happy", blush: true })], { stopReason: "toolUse" }),
+    fauxAssistantMessage([fauxToolCall("desktop_act", { posture: "peek", emotion: "happy", blush: true })], { stopReason: "toolUse" }),
     "[[NO_REPLY]]", "[act: angry] 嗯。", "[[NO_REPLY]]",
   )
   c.send({ type: "say", text: "做个动作" })
@@ -363,12 +363,12 @@ it("动作工具和气泡指令都更新下一句的状态，新表情可以清�
   c.send({ type: "say", text: "现在呢" })
   await c.settle()
   const note = () => t.signals().at(-1)?.notes?.join("\n")
-  expect(note()).toContain("crossed_arms")
+  expect(note()).toContain("peek")
   expect(note()).toContain("happy（脸红）")
   c.send({ type: "say", text: "然后呢" })
   await c.settle()
   expect(note()).toContain("angry")
-  expect(note()).toContain("crossed_arms")
+  expect(note()).toContain("peek")
   expect(note()).not.toContain("脸红")
 })
 
@@ -445,7 +445,7 @@ it("轻触随下一句桌面发言进入 notes，姿态、触摸和后续 Run �
   const initialPatches = t.of("section_patch").length
   expect(initialPatches).toBeGreaterThan(0)
 
-  c.send({ type: "presence", mode: "overlay", posture: "crossed_arms" })
+  c.send({ type: "presence", mode: "overlay", posture: "peek" })
   c.send({ type: "touch", zone: "head", kind: "tap", count: 2 })
   await c.settle()
   expect(t.signals()).toHaveLength(1)
@@ -454,7 +454,7 @@ it("轻触随下一句桌面发言进入 notes，姿态、触摸和后续 Run �
   const latest = t.signals().at(-1)!
   const notes = latest.notes?.join("\n") ?? ""
   expect(notes).toContain("Overlay")
-  expect(notes).toContain("crossed_arms")
+  expect(notes).toContain("peek")
   expect(notes).toContain("轻点头顶×2")
   expect(latest.content).toEqual([{ type: "text", text: "摸到了吗" }])
   const prompt = userText(t.requests.at(-1)!.slice(-1))
@@ -598,7 +598,7 @@ it.each(["其他 Room", "后台心跳", "桌面定向心跳", "user 文本", "us
   } }
   const t = await boot(false, [fakeChannel().ext, probe])
   const c = await t.connect()
-  c.send({ type: "hello", capabilities, presence: { mode: "overlay", posture: "crossed_arms" } })
+  c.send({ type: "hello", capabilities, presence: { mode: "overlay", posture: "peek" } })
   c.send({ type: "touch", zone: "head", kind: "tap" })
   await c.flush()
   t.reply("[[NO_REPLY]]")

@@ -1,6 +1,6 @@
 import type { OverlayDrag } from "./useLauncher"
 
-type GripEvent = Pick<PointerEvent, "type" | "pointerId" | "isPrimary" | "button" | "screenX" | "screenY" | "timeStamp"> & {
+type GripEvent = Pick<PointerEvent, "type" | "pointerId" | "isPrimary" | "button" | "screenX" | "screenY" | "clientX" | "clientY" | "timeStamp"> & {
   currentTarget: Pick<Element, "setPointerCapture" | "hasPointerCapture" | "releasePointerCapture">
 }
 
@@ -14,7 +14,9 @@ export function createOverlayInteraction({ pick, onHit, onEngaged, onDrag, onDra
   let hit = false
   let disengage: ReturnType<typeof setTimeout> | undefined
   let position: { x: number, y: number } | null = null
-  function publish(next: boolean) {
+  let last: { id: number, x: number, y: number, time: number } | null = null
+  function publish(surfaceHit: boolean) {
+    const next = surfaceHit || last !== null
     if (next === hit) return
     hit = next
     onHit(next)
@@ -38,7 +40,7 @@ export function createOverlayInteraction({ pick, onHit, onEngaged, onDrag, onDra
     check(event.target, position.x, position.y)
   }
   function refresh() {
-    if (!position) return
+    if (!position) return publish(false)
     const { x, y } = position
     check(document.elementFromPoint(x, y), x, y)
   }
@@ -62,11 +64,6 @@ export function createOverlayInteraction({ pick, onHit, onEngaged, onDrag, onDra
   window.addEventListener("mousemove", mouse)
   document.addEventListener("mouseleave", leave)
 
-  function canOpenMenu(target: EventTarget | null, x: number, y: number) {
-    return target instanceof Element && (!!target.closest(".overlay-capsule") || (!!target.closest("#avatar") && pick(x, y)))
-  }
-
-  let last: { id: number, x: number, y: number, time: number } | null = null
   function drag(event: GripEvent, phase: OverlayDrag["phase"]) {
     const { timeStamp, pointerId, currentTarget } = event
     let { screenX, screenY } = event
@@ -74,6 +71,7 @@ export function createOverlayInteraction({ pick, onHit, onEngaged, onDrag, onDra
       if (!event.isPrimary || event.button !== 0) return
       currentTarget.setPointerCapture(pointerId)
       last = { id: pointerId, x: screenX, y: screenY, time: timeStamp }
+      publish(true)
     } else if (last?.id !== pointerId) {
       return
     } else if (phase === "move") {
@@ -88,7 +86,9 @@ export function createOverlayInteraction({ pick, onHit, onEngaged, onDrag, onDra
       last = null
       if (currentTarget.hasPointerCapture(pointerId)) currentTarget.releasePointerCapture(pointerId)
     }
+    if (event.type !== "lostpointercapture") position = { x: event.clientX, y: event.clientY }
     onDrag({ phase, screenX, screenY })
+    if (phase === "end") refresh()
   }
 
   function stop() {
@@ -99,8 +99,9 @@ export function createOverlayInteraction({ pick, onHit, onEngaged, onDrag, onDra
     if (hit) onHit(false)
     if (hit || disengage !== undefined) onEngaged(false)
     position = null
+    last = null
     hit = false
     disengage = undefined
   }
-  return { refresh, canOpenMenu, drag, stop }
+  return { refresh, drag, stop }
 }

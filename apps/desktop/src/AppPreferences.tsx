@@ -47,7 +47,10 @@ function AvatarPreferences({ launcher, presence, notify }: {
             onChange={avatarId => update({ avatarId })} />
           <button className="btn" disabled={importing} onClick={importModel}><Upload size={14} />导入 VRM…</button>
         </div>
-        <p className="avatar-credit">内置形象基于 VRoid Studio AvatarSample_A（© pixiv Inc.），15 个骨骼动作采用 CC0 1.0。</p>
+        <p className="avatar-credit">内置形象基于 VRoid Studio AvatarSample_A（© pixiv Inc.），13 个骨骼动作采用 CC0 1.0。</p>
+      </div>
+      <div className="preference-row"><div><strong>视线跟随鼠标</strong><p>Sofia 的眼睛和头会转向鼠标，桌宠模式下跟随整个屏幕</p></div>
+        <Switch label="视线跟随鼠标" checked={presence.followPointer} onChange={followPointer => update({ followPointer })} />
       </div>
     </div></section>
     <section><h2>桌宠</h2><div className="panel">

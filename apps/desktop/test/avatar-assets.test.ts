@@ -1,11 +1,13 @@
 import { readFile, readdir } from "node:fs/promises"
-import { Quaternion } from "three"
+import { Quaternion, Vector3 } from "three"
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js"
 import { VRMLoaderPlugin, type VRM } from "@pixiv/three-vrm"
 import { VRMAnimationLoaderPlugin, type VRMAnimation } from "@pixiv/three-vrm-animation"
 import { expect, it, onTestFinished, vi } from "vitest"
 import { GESTURES, POSTURES } from "../src/avatar/motion"
-import { createAvatarRuntime } from "../src/avatar/runtime"
+import { createAvatarRuntime, type AvatarViewState } from "../src/avatar/runtime"
+
+const view: AvatarViewState = { visible: true, runState: "idle", speaking: false, theme: "light", stageSide: "left", framing: "full", snappedEdge: null, followPointer: true }
 
 async function mountAvatar() {
   // The asset test exercises real geometry and bones with opaque one-pixel textures.
@@ -25,25 +27,27 @@ async function mountAvatar() {
     const { userData } = await load("motions/" + file)
     return [file.slice(0, -5), userData.vrmAnimations[0] as VRMAnimation] as const
   })))
-  const runtime = createAvatarRuntime({ mode: "stage", sampleAlpha: () => 1,
-    view: { visible: true, runState: "idle", speaking: false, theme: "light", stageSide: "left", framing: "full", snappedEdge: null } })
+  const runtime = createAvatarRuntime({ mode: "stage", sampleAlpha: () => 1, view })
   const capabilities = runtime.mount(vrm, motions)
   onTestFinished(() => runtime.dispose())
   return { runtime, vrm, motions, capabilities }
 }
 
-it("plays every advertised posture and gesture on the shipped humanoid", async () => {
+it("plays the thinking posture and every advertised motion on the shipped humanoid", async () => {
   const { runtime, vrm, motions, capabilities } = await mountAvatar()
   expect(capabilities.emotions).toEqual(expect.arrayContaining(["neutral", "happy", "shy", "sleepy", "smug"]))
   expect(capabilities.emotions).not.toContain("blush")
-  expect(capabilities.postures).toEqual(POSTURES)
+  expect(vrm.expressionManager!.getExpression("smugWink")?.binds.length).toBeGreaterThan(0)
+  expect(capabilities.emotions).not.toContain("smugWink")
+  expect(capabilities.postures).toEqual(POSTURES.filter(name => name !== "think"))
   expect(capabilities.gestures).toEqual(GESTURES)
-  const names = [...capabilities.postures, ...capabilities.gestures]
+  const names = [...new Set([...POSTURES, ...GESTURES])]
   expect([...motions.keys()].sort()).toEqual([...names].sort())
 
   for (const name of names) {
     const motion = motions.get(name)!
-    runtime.applyCue(POSTURES.includes(name) ? { posture: name } : { gesture: name })
+    runtime.setView(name === "think" ? { ...view, runState: "thinking" } : view)
+    if (name !== "think") runtime.applyCue(POSTURES.includes(name) ? { posture: name } : { gesture: name })
     const t = motion.duration / 2
     runtime.step(t)
     expect(motion.humanoidTracks.rotation.size, name).toBeGreaterThan(0)
@@ -56,11 +60,16 @@ it("plays every advertised posture and gesture on the shipped humanoid", async (
 })
 
 it("picks the head, face, torso and hands on the shipped avatar in the full-body Stage view", async () => {
-  const { runtime } = await mountAvatar()
+  const { runtime, vrm } = await mountAvatar()
   runtime.step(1 / 60)
   expect(runtime.hitTest(0, .82)).toBe("head")
   expect(runtime.hitTest(0, .70)).toBe("face")
   expect(runtime.hitTest(0, .36)).toBe("torso")
-  expect(runtime.hitTest(.21, .14)).toBe("hands")
+  for (const side of ["left", "right"] as const) {
+    const wrist = vrm.humanoid.getRawBoneNode(`${side}Hand`)!.getWorldPosition(new Vector3())
+    const knuckle = vrm.humanoid.getRawBoneNode(`${side}MiddleProximal`)!.getWorldPosition(new Vector3())
+    const palm = wrist.lerp(knuckle, .8).project(runtime.camera)
+    expect(runtime.hitTest(palm.x, palm.y)).toBe("hands")
+  }
   expect(runtime.hitTest(-.8, .7)).toBeNull()
 })

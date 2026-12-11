@@ -3,7 +3,7 @@ import { GLTFLoader, type GLTF } from "three/addons/loaders/GLTFLoader.js"
 import { VRMLoaderPlugin, VRMUtils, type VRM } from "@pixiv/three-vrm"
 import { VRMAnimationLoaderPlugin, type VRMAnimation } from "@pixiv/three-vrm-animation"
 import type { AvatarCapabilities, AvatarCue, AvatarTouch, TouchZone } from "../protocol"
-import { GESTURES, POSTURES } from "./motion"
+import { GESTURES, POSTURES, SELECTABLE_POSTURES } from "./motion"
 import { EMOTIONS } from "./pose"
 import { createAvatarRuntime, type AvatarViewState } from "./runtime"
 import { watchTouch } from "./touch"
@@ -17,19 +17,22 @@ interface AvatarOptions {
   modelUrl: string
   motionsBaseUrl?: string
   onTouch(touch: AvatarTouch): void
+  onPoseIdle(): void
   onReady(capabilities: AvatarCapabilities): void
 }
 export interface VrmAvatar {
   applyCue(cue: AvatarCue): void
   setView(view: AvatarViewState): void
   hitTest(clientX: number, clientY: number): TouchZone | null
+  /** Lets her look at a point in client coordinates, which may lie outside the window. */
+  pointAt(clientX: number, clientY: number): void
   applyDragVelocity(vx: number, vy: number): void
   dispose(): void
 }
 
 async function loadMotions(base: string, signal: AbortSignal) {
   const loader = new GLTFLoader().register(parser => new VRMAnimationLoaderPlugin(parser))
-  return Promise.all([...POSTURES, ...GESTURES].map(async name => {
+  return Promise.all([...new Set([...POSTURES, ...GESTURES])].map(async name => {
     const gltf = await loadFile(loader, base + name + ".vrma", signal)
     const animation = gltf.userData.vrmAnimations?.[0] as VRMAnimation | undefined
     if (!animation) throw new Error("VRMA 文件缺少动作")
@@ -103,11 +106,15 @@ export function createVrmAvatar(host: HTMLElement, options: AvatarOptions): VrmA
     return ndc ? runtime.hitTest(...ndc) : null
   }
   const stopTouch = watchTouch(host, hitTest, runtime.reactToTouch, options.onTouch)
-  host.addEventListener("pointermove", e => {
-    const ndc = toNdc(e.clientX, e.clientY)
+  function pointAt(x: number, y: number) {
+    const ndc = toNdc(x, y)
     if (ndc) runtime.setPointer(...ndc)
-  }, { signal })
-  host.addEventListener("pointerleave", runtime.clearPointer, { signal })
+  }
+  // The Overlay gets the pointer from the main process, which sees the whole screen.
+  if (options.mode === "stage") {
+    document.addEventListener("pointermove", e => pointAt(e.clientX, e.clientY), { signal })
+    document.addEventListener("mouseleave", runtime.clearPointer, { signal })
+  }
 
   function releaseRenderer() {
     if (!renderer) return
@@ -129,7 +136,7 @@ export function createVrmAvatar(host: HTMLElement, options: AvatarOptions): VrmA
     try {
       renderer = new WebGLRenderer({ alpha: true, antialias: true })
     } catch {
-      fallback("当前设备无法显示 3D 形象", { emotions: [...EMOTIONS], postures: [...POSTURES], gestures: [...GESTURES] })
+      fallback("当前设备无法显示 3D 形象", { emotions: [...EMOTIONS], postures: [...SELECTABLE_POSTURES], gestures: [...GESTURES] })
       return
     }
     observer = new ResizeObserver(resize)
@@ -174,6 +181,7 @@ export function createVrmAvatar(host: HTMLElement, options: AvatarOptions): VrmA
       schedule()
     },
     hitTest,
+    pointAt,
     applyDragVelocity: runtime.applyDragVelocity,
     dispose() {
       if (signal.aborted) return

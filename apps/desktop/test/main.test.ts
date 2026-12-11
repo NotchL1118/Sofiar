@@ -31,6 +31,10 @@ function emitCancelable(emitter: EventEmitter, name: string) {
 
 type Bounds = { x: number; y: number; width: number; height: number }
 const workArea = { x: 0, y: 24, width: 1280, height: 800 }
+const primaryDisplay = { id: 1, size: { width: 1280, height: 824 }, workArea }
+const secondDisplay = {
+  id: 2, size: { width: 1920, height: 1080 }, workArea: { x: 1280, y: 100, width: 1920, height: 1000 },
+}
 
 function mockWindow(options: Partial<Bounds> = {}) {
   let bounds = { x: options.x ?? 5, y: options.y ?? 8, width: options.width ?? 900, height: options.height ?? 650 }
@@ -103,11 +107,12 @@ async function launch(trayAvailable = true, prefs: Record<string, unknown> = {},
   })
   const globalShortcut = { register: vi.fn((_key: string, _callback: () => Promise<void>) => true), unregister: vi.fn() }
   const dialog = { showOpenDialog: vi.fn() }
-  const screen = {
-    getPrimaryDisplay: () => ({ workArea }), getDisplayMatching: vi.fn(() => ({ workArea })),
-    getCursorScreenPoint: () => ({ x: 1300, y: 200 }),
-    getDisplayNearestPoint: vi.fn(() => ({ id: 2, size: { width: 1920, height: 1080 } })),
-  }
+  const screen = Object.assign(new EventEmitter(), {
+    getPrimaryDisplay: () => primaryDisplay, getDisplayMatching: vi.fn(() => primaryDisplay),
+    getAllDisplays: vi.fn(() => [primaryDisplay, secondDisplay]),
+    getCursorScreenPoint: vi.fn(() => ({ x: 1300, y: 200 })),
+    getDisplayNearestPoint: vi.fn((point: { x: number; y: number }) => point.x < secondDisplay.workArea.x ? primaryDisplay : secondDisplay),
+  })
   const handlers = new Map<string, (event: { senderFrame: object }, ...args: unknown[]) => unknown>()
   const ipcMain = Object.assign(new EventEmitter(), {
     handle: (channel: string, action: (event: { senderFrame: object }, ...args: unknown[]) => unknown) => handlers.set(channel, action),
@@ -158,8 +163,12 @@ async function launch(trayAvailable = true, prefs: Record<string, unknown> = {},
   function invoke(channel: string, ...args: unknown[]) {
     return handlers.get("launcher:" + channel)!({ senderFrame: win.webContents.mainFrame }, ...args)
   }
+  function drag(phase: "start" | "move" | "end", x: number, y: number, rendererPoint?: { screenX: number; screenY: number }) {
+    screen.getCursorScreenPoint.mockReturnValue({ x, y })
+    ipcMain.emit("launcher:drag-overlay", { senderFrame: windows[1]!.webContents.mainFrame }, { phase, ...rendererPoint })
+  }
   return {
-    app, appIcon, BrowserWindow, desktopCapturer, dialog, globalShortcut, invoke, ipcMain, handlers, screen, sockets, systemPreferences, windows,
+    app, appIcon, BrowserWindow, desktopCapturer, dialog, drag, globalShortcut, invoke, ipcMain, handlers, screen, sockets, systemPreferences, windows,
     appMenu: Menu.setApplicationMenu.mock.lastCall?.[0] ?? [], daemon, dock, home, powerMonitor, tray, win,
     trayItem: (label: string) => menuItem(tray.setContextMenu.mock.lastCall![0], label),
   }
@@ -402,14 +411,40 @@ it("uses the close preference, keeps the last visible mode on hide and shares av
   expect(win.webContents.send.mock.lastCall).toEqual(windows[1]!.webContents.send.mock.lastCall)
   const persisted = () => JSON.parse(readFileSync(join(home, "preferences.json"), "utf8"))
   expect(persisted()).toEqual({ autoStart: true, closeToOverlay: false, dnd: true, lastVisibleMode: "overlay",
-    launchMode: "stage", avatarId: "builtin", shortcut: "CommandOrControl+Shift+S", overlayScale: "md" })
+    launchMode: "stage", avatarId: "builtin", shortcut: "CommandOrControl+Shift+S", overlayScale: "md", followPointer: true })
   await invoke("set-auto-start", false)
   expect(persisted().dnd).toBe(true)
   expect(() => handlers.get("launcher:get-presence")!({ senderFrame: {} })).toThrow("Launcher unavailable")
 })
 
-it("clamps drag to the working display, persists snapped bounds, scales and resets position", async () => {
-  const { invoke, ipcMain, windows, home, screen } = await launch()
+it("reports the screen-wide cursor to the Overlay only while it is shown and following is on", async () => {
+  const { invoke, home, screen, windows } = await launch()
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] })
+  onTestFinished(() => { vi.useRealTimers() })
+  vi.advanceTimersByTime(200)
+  expect(screen.getCursorScreenPoint).not.toHaveBeenCalled()
+  await invoke("set-presence-mode", "overlay")
+  const overlay = windows[1]!
+  const points = () => overlay.webContents.send.mock.calls.filter(([channel]) => channel === "launcher:cursor").map(([, point]) => point)
+  const { x, y } = overlay.getBounds()
+  vi.advanceTimersByTime(200)
+  expect(points()).toEqual([{ x: 1300 - x, y: 200 - y }])
+  screen.getCursorScreenPoint.mockReturnValue({ x: -400, y: 50 })
+  vi.advanceTimersByTime(40)
+  expect(points()).toHaveLength(2)
+  expect(points()[1]).toEqual({ x: -400 - x, y: 50 - y })
+  await invoke("update-avatar-state", { followPointer: false })
+  expect(JSON.parse(readFileSync(join(home, "preferences.json"), "utf8"))).toMatchObject({ followPointer: false })
+  expect(vi.getTimerCount()).toBe(0)
+  await invoke("update-avatar-state", { followPointer: true })
+  vi.advanceTimersByTime(40)
+  expect(points()).toHaveLength(3)
+  await invoke("set-presence-mode", "hidden")
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+it("follows the native cursor freely without clamping, scales and resets position", async () => {
+  const { drag, invoke, ipcMain, windows, home } = await launch()
   await invoke("set-presence-mode", "overlay")
   const overlay = windows[1]!
   const frame = { senderFrame: overlay.webContents.mainFrame }
@@ -417,31 +452,50 @@ it("clamps drag to the working display, persists snapped bounds, scales and rese
   expect(overlay.setIgnoreMouseEvents).toHaveBeenCalledTimes(1)
   ipcMain.emit("launcher:overlay-hit", frame, true)
   expect(overlay.setIgnoreMouseEvents.mock.lastCall).toEqual([false, { forward: true }])
-  const move = (phase: string, screenX: number, screenY: number) =>
-    ipcMain.emit("launcher:drag-overlay", frame, { phase, screenX, screenY })
-  move("start", 1100, 805)
-  move("move", 160, 625)
-  expect(overlay.getBounds()).toMatchObject({ x: 0, y: 154 })
-  expect(invoke("get-presence")).toMatchObject({ snappedEdge: "left" })
-  move("end", 160, 625)
+  drag("start", 1100, 805)
+  drag("move", 160, 625, { screenX: 700, screenY: 540 })
+  expect(overlay.getBounds()).toMatchObject({ x: 4, y: 154 })
+  expect(invoke("get-presence")).toMatchObject({ snappedEdge: null })
+  drag("end", 160, 625)
   expect(invoke("get-presence")).toMatchObject({ snappedEdge: "left" })
   const state = JSON.parse(readFileSync(join(home, "window-state.json"), "utf8"))
-  expect(state.overlay).toEqual({ x: 0, y: 154, width: 320, height: 490, snappedEdge: "left" })
+  expect(state.overlay).toEqual({ x: 4, y: 154, width: 320, height: 490, snappedEdge: "left" })
   expect(state.width).toBe(900)
   await invoke("update-avatar-state", { overlayScale: "lg" })
-  expect(overlay.getBounds()).toMatchObject({ x: 0, y: 154, width: 380, height: 560 })
-  move("start", 0, 154)
-  move("end", 1800, 1200)
-  expect(overlay.getBounds()).toMatchObject({ x: 900, y: 264 })
-  expect(invoke("get-presence")).toMatchObject({ snappedEdge: "right" })
-  move("start", 900, 264)
-  move("end", 500, 260)
-  expect(overlay.getBounds()).toMatchObject({ x: 500, y: 264 })
-  expect(invoke("get-presence")).toMatchObject({ snappedEdge: "bottom" })
-  expect(screen.getDisplayMatching).toHaveBeenCalled()
+  expect(overlay.getBounds()).toMatchObject({ x: 4, y: 154, width: 380, height: 560 })
+  // Allows placing above the top of the screen without clamping.
+  drag("start", 200, 400)
+  drag("end", 200, 120)
+  expect(overlay.getBounds()).toMatchObject({ x: 4, y: -126 })
   await invoke("reset-overlay-position")
   expect(overlay.getBounds()).toMatchObject({ x: 884, y: 264 })
   expect(invoke("get-presence")).toMatchObject({ snappedEdge: null })
+})
+
+it("crosses the screen boundary freely and keeps the exact drop position across displays", async () => {
+  const { drag, home, windows } = await launch(true, { launchMode: "overlay" })
+  const overlay = windows[1]!
+  const saved = () => JSON.parse(readFileSync(join(home, "window-state.json"), "utf8")).overlay
+  drag("start", 1224, 790)
+  drag("move", 1285, 752)
+  expect(overlay.getBounds()).toMatchObject({ x: 1005, y: 296 })
+  expect(saved()).toMatchObject({ x: 944, y: 334 })
+  drag("end", 1300, 749)
+  expect(overlay.getBounds()).toMatchObject({ x: 1020, y: 293 })
+  expect(saved()).toMatchObject({ x: 1020, y: 293 })
+})
+
+it("clamps the Overlay back onto the primary display when its display is removed", async () => {
+  const { drag, home, screen, windows } = await launch(true, { launchMode: "overlay" })
+  const overlay = windows[1]!
+  drag("start", 1100, 805)
+  drag("end", 1756, 580)
+  expect(overlay.getBounds()).toMatchObject({ x: 1600, y: 109 })
+  screen.getAllDisplays.mockReturnValue([primaryDisplay])
+  screen.emit("display-removed", {}, secondDisplay)
+  expect(overlay.getBounds()).toEqual({ x: 960, y: 109, width: 320, height: 490 })
+  const state = JSON.parse(readFileSync(join(home, "window-state.json"), "utf8"))
+  expect(state.overlay).toMatchObject(overlay.getBounds())
 })
 
 it("restores saved Overlay and main bounds, ignoring an unavailable display", async () => {
@@ -451,7 +505,7 @@ it("restores saved Overlay and main bounds, ignoring an unavailable display", as
   })
   expect(win.getNormalBounds()).toEqual({ x: 0, y: 24, width: 940, height: 700 })
   expect(windows[1]!.getBounds()).toEqual({ x: 1020, y: 24, width: 260, height: 420 })
-  expect(invoke("get-presence")).toMatchObject({ mode: "overlay", snappedEdge: "right" })
+  expect(invoke("get-presence")).toMatchObject({ mode: "overlay", snappedEdge: null })
 })
 
 it("opens the launch mode the Owner chose, and closing to Overlay does not count as a choice", async () => {

@@ -30,6 +30,7 @@ contextBridge.exposeInMainWorld("sofiaLauncher", {
   resetOverlayPosition: () => ipcRenderer.invoke("launcher:reset-overlay-position"),
   setOverlayHit: (hit) => ipcRenderer.send("launcher:overlay-hit", hit),
   dragOverlay: (payload) => ipcRenderer.send("launcher:drag-overlay", payload),
+  onCursor: (callback) => subscribe("launcher:cursor", callback),
   onQuickReply: callback => {
     quickReplyListeners.add(callback)
     if (quickReplyPending) { quickReplyPending = false; callback() }

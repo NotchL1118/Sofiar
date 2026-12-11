@@ -9,7 +9,7 @@ import { createAvatarRuntime } from "../src/avatar/runtime"
 import { watchTouch } from "../src/avatar/touch"
 import { createVrmAvatar, type AvatarViewState } from "../src/avatar/vrm-avatar"
 
-const view: AvatarViewState = { visible: true, runState: "idle", speaking: false, theme: "light", stageSide: "left", framing: "full", snappedEdge: null }
+const view: AvatarViewState = { visible: true, runState: "idle", speaking: false, theme: "light", stageSide: "left", framing: "full", snappedEdge: null, followPointer: true }
 
 function avatar(options: Partial<Parameters<typeof createAvatarRuntime>[0]> = {}) {
   const scene = new Group()
@@ -47,18 +47,21 @@ afterEach(() => {
 
 it("blends uninterrupted from a gesture into the latest requested looping posture", () => {
   const scene = new Object3D()
-  const poses = [["idle", 0], ["think", 1], ["crossed_arms", 2], ["wave", 4]] as const
+  const poses = [["idle", 0], ["think", 1], ["peek", 2], ["wave", 4]] as const
   const clips = new Map(poses.map(([name, x]) => [
     name, new AnimationClip(name, 1, [new NumberKeyframeTrack(".position[x]", [0, 1], [x, x])]),
   ]))
   const body = animateBody(scene, clips)
   body.setPosture("think")
+  // The hands travel up to the chin during this fade, so it lasts twice as long and starts softly.
+  body.update(.15)
+  expect(scene.position.x).toBeLessThan(.25)
   body.update(.15)
   expect(scene.position.x).toBeCloseTo(.5)
   body.playGesture("wave")
   body.update(.15)
   expect(scene.position.x).toBeCloseTo(2.25)
-  body.setPosture("crossed_arms")
+  body.setPosture("peek")
   body.update(.15)
   expect(scene.position.x).toBeCloseTo(4)
   expect(body.gesturing).toBe(true)
@@ -127,8 +130,8 @@ it("damps the stage camera from full body to thighs up and still follows distanc
 })
 
 it("seeds the initial Cue on mount, damps expression changes and only resets blush for supported emotions", () => {
-  const { runtime, vrm, head, weight } = avatar({ initialCue: { emotion: "sad", blush: true, posture: "think" } })
-  runtime.mount(vrm, [["think", headTurn(.2)]])
+  const { runtime, vrm, head, weight } = avatar({ initialCue: { emotion: "sad", blush: true, posture: "drowsy" } })
+  runtime.mount(vrm, [["drowsy", headTurn(.2)]])
   runtime.step(1)
   expect(head.rotation.y).toBeCloseTo(.2)
   expect(weight("sad")).toBeCloseTo(1)
@@ -206,6 +209,103 @@ it("looks at the pointer, away, or toward the chat on either side of the Stage",
   expect(eyes.x).toBeGreaterThan(0)
 })
 
+/** Steps at a display rate, since eased movements depend on the frames in between. */
+function play(runtime: ReturnType<typeof createAvatarRuntime>, seconds: number) {
+  for (let frame = 0; frame < seconds * 30; frame++) runtime.step(1 / 30)
+}
+
+it("turns the head after the eyes toward a pointer far outside the window, then looks back once it rests", () => {
+  const { runtime, vrm, head, lookAt } = avatar({ mode: "overlay" })
+  runtime.mount(vrm, [["idle", headTurn(0)]])
+  play(runtime, 11)
+  runtime.setPointer(-8, 2)
+  expect(runtime.wantsHighFrameRate).toBe(false)
+  runtime.step(1 / 30)
+  const eyes = Math.atan2(lookAt.target!.position.x, lookAt.target!.position.z)
+  expect(eyes).toBeLessThan(head.rotation.y)
+  play(runtime, 2)
+  expect(head.rotation.y).toBeLessThan(-.3)
+  expect(head.rotation.y).toBeGreaterThan(-.45)
+  expect(head.rotation.x).toBeLessThan(0)
+  play(runtime, 4)
+  expect(head.rotation.y).toBeCloseTo(0, 1)
+  runtime.setPointer(.5, 0)
+  expect(runtime.wantsHighFrameRate).toBe(true)
+})
+
+it("leaves the head to gestures, held postures and other gazes, and ignores the pointer when following is off", () => {
+  const { runtime, vrm, head, lookAt } = avatar({ mode: "overlay" })
+  const nod = headTurn(.2)
+  nod.duration = 2
+  runtime.mount(vrm, [["idle", headTurn(0)], ["nod", nod], ["drowsy", headTurn(.1)]])
+  const keepMoving = (seconds: number) => {
+    for (let i = 0; i < seconds; i++) {
+      runtime.setPointer(-8 - i % 2, 0)
+      play(runtime, 1)
+    }
+  }
+  keepMoving(2)
+  expect(head.rotation.y).toBeLessThan(-.3)
+  runtime.applyCue({ gesture: "nod" })
+  keepMoving(1)
+  expect(head.rotation.y).toBeCloseTo(.2)
+  // A gesture started mid-follow must not bake the offset into the pose it returns to.
+  play(runtime, 8)
+  expect(head.rotation.y).toBeCloseTo(0)
+  runtime.applyCue({ posture: "drowsy" })
+  keepMoving(2)
+  expect(head.rotation.y).toBeCloseTo(.1)
+  expect(lookAt.target!.position.x).toBeLessThan(0)
+  runtime.applyCue({ posture: "idle", gaze: "away" })
+  keepMoving(3)
+  expect(head.rotation.y).toBeGreaterThan(0)
+  expect(lookAt.target!.position.x).toBeGreaterThan(0)
+  runtime.applyCue({ gaze: "owner" })
+  runtime.setView({ ...view, followPointer: false })
+  keepMoving(5)
+  expect(head.rotation.y).toBeCloseTo(0)
+})
+
+it("sways while speaking and fidgets at random intervals at rest, without touching the expression", () => {
+  const rolls = [.9, .5, .5, .9]
+  const { runtime, vrm, head, weight } = avatar({ random: () => rolls.shift() ?? .7 })
+  runtime.mount(vrm, [["idle", headTurn(0)]])
+  runtime.setView({ ...view, speaking: true })
+  let widest = 0
+  for (let frame = 0; frame < 90; frame++) {
+    runtime.step(1 / 30)
+    widest = Math.max(widest, Math.abs(head.rotation.x))
+  }
+  expect(widest).toBeGreaterThan(.02)
+  expect(widest).toBeLessThan(.06)
+  runtime.setView(view)
+  play(runtime, 4)
+  expect(Math.abs(head.rotation.x)).toBeLessThan(.001)
+  let moved = 0
+  for (let frame = 0; frame < 30 * 60; frame++) {
+    runtime.step(1 / 30)
+    moved = Math.max(moved, Math.abs(head.rotation.z))
+  }
+  expect(moved).toBeGreaterThan(.04)
+  expect(weight("happy")).toBe(0)
+  expect(weight("sad")).toBe(0)
+})
+
+it("plays think as a short gesture without disturbing the looping thinking posture", () => {
+  const { runtime, vrm, head } = avatar()
+  const think = headTurn(.4)
+  think.duration = 7
+  runtime.mount(vrm, [["idle", headTurn(0)], ["think", think]])
+  runtime.applyCue({ gesture: "think" })
+  play(runtime, 2)
+  expect(head.rotation.y).toBeCloseTo(.4)
+  play(runtime, 3)
+  expect(head.rotation.y).toBeCloseTo(0)
+  runtime.setView({ ...view, runState: "thinking" })
+  play(runtime, 12)
+  expect(head.rotation.y).toBeCloseTo(.4)
+})
+
 it("alternates speaking vowels and closes the mouth when speech stops", () => {
   const { runtime, vrm, weight } = avatar()
   runtime.mount(vrm, [])
@@ -235,30 +335,110 @@ it("uses the supplied randomness and simulation time to blink", () => {
   expect(weight("blink")).toBe(0)
 })
 
-it.each([["left", 0, 25, .4], ["right", .75, 31, -.4]] as const)(
-  "plays the scheduled dock posture for five seconds on the %s edge", (snappedEdge, random, delay, angle) => {
+it("opens smug with a brief wink, then rests on smug with blinks that just close the lids", () => {
+  const { runtime, vrm, weight } = avatar()
+  for (const name of ["smug", "smugWink"]) vrm.expressionManager!.registerExpression(new VRMExpression(name))
+  const { emotions } = runtime.mount(vrm, [])
+  expect(emotions).toContain("smug")
+  expect(emotions).not.toContain("smugWink")
+  runtime.step(2)
+  runtime.applyCue({ emotion: "smug" })
+  // The regular blink would fall due at 2.8 s, inside the wink.
+  runtime.step(.87)
+  expect(weight("smugWink")).toBeCloseTo(1)
+  expect(weight("smug")).toBeCloseTo(0)
+  expect(weight("blink")).toBe(0)
+  runtime.step(1.23)
+  runtime.step(.07)
+  expect(weight("blink")).toBeCloseTo(.72)
+  expect(weight("smugWink")).toBeCloseTo(0)
+  expect(weight("smug")).toBeCloseTo(1)
+  // Repeating the held emotion does not wink again.
+  runtime.applyCue({ emotion: "smug" })
+  runtime.step(.5)
+  expect(weight("smugWink")).toBeCloseTo(0)
+})
+
+it("holds smug directly on a model without the wink", () => {
+  const { runtime, vrm, weight } = avatar()
+  vrm.expressionManager!.registerExpression(new VRMExpression("smug"))
+  runtime.mount(vrm, [])
+  runtime.applyCue({ emotion: "smug" })
+  runtime.step(1)
+  expect(weight("smug")).toBeCloseTo(1)
+})
+
+it.each([["left", 0, 25], ["right", .75, 31]] as const)(
+  "briefly peeks when idle on the %s edge and follows the run's thinking state", (snappedEdge, random, delay) => {
     const { runtime, vrm, head } = avatar({ mode: "overlay", view: { ...view, snappedEdge }, random: () => random })
     runtime.mount(vrm, [["idle", headTurn(0)], ["peek", headTurn(.4)], ["think", headTurn(-.4)]])
     runtime.step(delay - .1)
     expect(head.rotation.y).toBeCloseTo(0)
     runtime.step(.4)
-    expect(head.rotation.y).toBeCloseTo(angle)
+    expect(head.rotation.y).toBeCloseTo(.4)
     runtime.step(4.9)
-    expect(head.rotation.y).toBeCloseTo(angle)
+    expect(head.rotation.y).toBeCloseTo(.4)
     runtime.step(.4)
     expect(head.rotation.y).toBeCloseTo(0)
     runtime.setView({ ...view, snappedEdge: "bottom" })
     runtime.step(60)
     expect(head.rotation.y).toBeCloseTo(0)
+    runtime.setView({ ...view, snappedEdge, runState: "thinking" })
+    runtime.step(.4)
+    expect(head.rotation.y).toBeCloseTo(-.4)
+    runtime.setView({ ...view, snappedEdge })
+    runtime.step(.4)
+    expect(head.rotation.y).toBeCloseTo(0)
   })
+
+it("uses think only during thinking and relaxes held pose, expression, gaze and distance after 30 quiet seconds", () => {
+  vi.useFakeTimers()
+  const onPoseIdle = vi.fn()
+  const { runtime, vrm, head, weight, lookAt } = avatar({ onPoseIdle })
+  runtime.mount(vrm, [["idle", headTurn(0)], ["think", headTurn(-.4)], ["drowsy", headTurn(.4)]])
+  runtime.applyCue({ posture: "drowsy", emotion: "happy", blush: true, gaze: "away", distance: "close" })
+  runtime.step(1)
+  expect(weight("happy")).toBeCloseTo(1)
+  expect(weight("blush")).toBeCloseTo(1)
+  expect(lookAt.target!.position.x).toBeGreaterThan(0)
+  const closeZ = runtime.camera.position.z
+
+  vi.advanceTimersByTime(29_000)
+  runtime.setView({ ...view, runState: "thinking" })
+  runtime.step(.3)
+  expect(head.rotation.y).toBeCloseTo(-.4)
+  vi.advanceTimersByTime(30_000)
+  runtime.setView(view)
+  runtime.applyCue({ posture: "think" })
+  runtime.step(.3)
+  expect(head.rotation.y).toBeCloseTo(.4)
+
+  vi.advanceTimersByTime(29_000)
+  runtime.setView({ ...view, speaking: true })
+  vi.advanceTimersByTime(30_000)
+  runtime.setView(view)
+  vi.advanceTimersByTime(29_000)
+  runtime.applyCue({ emotion: "happy", blush: true })
+  vi.advanceTimersByTime(29_000)
+  expect(onPoseIdle).not.toHaveBeenCalled()
+  vi.advanceTimersByTime(1000)
+  expect(onPoseIdle).toHaveBeenCalledOnce()
+  runtime.step(3)
+  expect(head.rotation.y).toBeCloseTo(0)
+  expect(weight("neutral")).toBeCloseTo(1)
+  expect(weight("happy")).toBeCloseTo(0)
+  expect(weight("blush")).toBeCloseTo(0)
+  expect(lookAt.target!.position.x).toBeCloseTo(0)
+  expect(runtime.camera.position.z).toBeGreaterThan(closeZ)
+})
 
 it("plays the latest gesture held before mount and returns to the requested base posture", () => {
   const { runtime, vrm, head } = avatar()
   const nod = headTurn(.4)
   nod.duration = 12
-  runtime.applyCue({ gesture: "wave", posture: "think" })
+  runtime.applyCue({ gesture: "wave", posture: "peek" })
   runtime.applyCue({ gesture: "nod" })
-  runtime.mount(vrm, [["think", headTurn(.2)], ["wave", headTurn(.8)], ["nod", nod]])
+  runtime.mount(vrm, [["peek", headTurn(.2)], ["wave", headTurn(.8)], ["nod", nod]])
   runtime.step(11)
   expect(head.rotation.y).toBeCloseTo(.4)
   expect(runtime.wantsHighFrameRate).toBe(true)
@@ -330,10 +510,10 @@ it("mounts the fallback and reports capabilities when WebGL is unavailable", asy
   const host = Object.assign(new EventTarget(), { replaceChildren }) as unknown as HTMLElement
   const ready = vi.fn()
   const avatar = createVrmAvatar(host, { mode: "stage", view, modelUrl: "./assets/avatar/model.vrm",
-    onReady: ready, onTouch: vi.fn() })
+    onReady: ready, onTouch: vi.fn(), onPoseIdle: vi.fn() })
   await Promise.resolve()
   expect(replaceChildren).toHaveBeenCalledWith(expect.objectContaining({ className: "avatar-fallback" }))
-  expect(ready).toHaveBeenCalledWith({ emotions: EMOTIONS, postures: POSTURES, gestures: GESTURES })
+  expect(ready).toHaveBeenCalledWith({ emotions: EMOTIONS, postures: POSTURES.filter(name => name !== "think"), gestures: GESTURES })
   avatar.setView({ ...view, visible: false, runState: "speaking", speaking: true, theme: "dark" })
   expect(avatar.hitTest(1, 1)).toBeNull()
   avatar.dispose()

@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef } from "react"
-import { ChatNotices } from "./ChatStream"
+import { ChatNotices, MessageTime } from "./ChatStream"
 import { imageUrl } from "./images"
 import { Markdown } from "./markdown"
 import type { ChatImage, ChatItem } from "./protocol"
@@ -22,6 +22,7 @@ export function SpeechCard({ desktop, preview, statusText }: {
 }) {
   const { chat, connection } = desktop
   const { owner, replies } = currentTurn(chat.items)
+  const latest = replies.at(-1)
   const lines = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     const el = lines.current!
@@ -29,15 +30,19 @@ export function SpeechCard({ desktop, preview, statusText }: {
   }, [chat.items, chat.runState, chat.silenced, chat.error, connection])
 
   return <section className="speech" aria-label="本轮对话">
-    {owner && <div className="heard" aria-label="我">
-      {owner.images?.length ? <div className="image-grid">{owner.images.map((image, i) =>
-        <button key={i} type="button" onClick={() => preview(image)} aria-label={`放大图片 ${i + 1}`}><img src={imageUrl(image)} alt={`聊天图片 ${i + 1}`} /></button>,
-      )}</div> : null}
-      {owner.text && <p className="owner-text">{owner.text}</p>}
+    {owner && <div className="heard-row">
+      <div className="heard" aria-label="我" tabIndex={0}>
+        {owner.images?.length ? <div className="image-grid">{owner.images.map((image, i) =>
+          <button key={i} type="button" onClick={() => preview(image)} aria-label={`放大图片 ${i + 1}`}><img src={imageUrl(image)} alt={`聊天图片 ${i + 1}`} /></button>,
+        )}</div> : null}
+        {owner.text && <p className="owner-text">{owner.text}</p>}
+      </div>
+      <MessageTime at={owner.at} showDate />
     </div>}
-    <article className="speech-card">
+    <article className="speech-card" tabIndex={latest ? 0 : undefined}>
       <header><strong>Sofia</strong><span className="stage-status">{statusText}</span>
         {replies[0]?.proactive && <span className="message-tag">主动留言</span>}
+        {latest && <MessageTime at={latest.at} showDate />}
       </header>
       <div className="speech-lines" ref={lines} role="log" aria-label="Sofia 的回复">
         {!owner && !replies.length && chat.runState === "idle" && <p>和 Sofia 打个招呼吧</p>}

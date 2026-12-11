@@ -58,7 +58,7 @@ class DesktopWindow extends EventEmitter {
   }
 }
 
-const hello = { type: "hello", capabilities: { emotions: ["shy"], postures: ["think"], gestures: ["nod"] } }
+const hello = { type: "hello", capabilities: { emotions: ["shy"], postures: ["drowsy", "think"], gestures: ["nod"] } }
 
 let cleanup: (() => Promise<void>) | undefined
 afterEach(async () => {
@@ -191,11 +191,48 @@ it("首条已弹出但 assistant 尚未落盘时，重连窗口能连续看全�
   expect(reopened?.visibleReplies).toEqual(["test", "more", "last"])
 })
 
+it("连续三条桌面回复没有 Cue 时提醒一次，有 Cue 的回复重新计数；不支持的 Cue 写进日志", async () => {
+  const t = await boot()
+  const window = new DesktopWindow()
+  window.receive(hello)
+  const say = async (reply: string) => {
+    t.reply(reply)
+    window.receive({ type: "say", text: "嗯" })
+    await vi.advanceTimersByTimeAsync(1000)
+    await t.kernel.whenIdle()
+    const signal = t.entries(["signal"]).at(-1)!.data as { signal?: { notes?: string[] }; notes?: string[] }
+    return JSON.stringify(signal).includes("形象一直没动")
+  }
+  const reminded: boolean[] = []
+  for (const reply of ["一", "二", "[act: nod] 三", "四", "五", "[act: backflip] 六", "七", "八"]) reminded.push(await say(reply))
+  expect(reminded).toEqual([false, false, false, false, false, false, true, false])
+  expect(window.deliveries.filter(frame => frame.type === "cue")).toEqual([{ type: "cue", cue: { gesture: "nod" } }])
+  expect(t.of("log").filter(e => e.level === "warn").map(e => e.message)).toEqual(["形象不支持的 Cue：backflip"])
+})
+
+it("提示词示范表情与手势，旧窗口上报的 think 也不提供给模型选用", async () => {
+  const t = await boot()
+  const window = new DesktopWindow()
+  window.receive({ type: "hello", capabilities: { emotions: ["neutral", "happy"], postures: ["drowsy", "think"], gestures: ["nod", "wave"] } })
+  t.reply(fauxAssistantMessage([fauxToolCall("desktop_act", { posture: "think" })], { stopReason: "toolUse" }), "[[NO_REPLY]]")
+  window.receive({ type: "say", text: "打个招呼" })
+  await t.kernel.whenIdle()
+  const { sections } = t.entries(["system"]).at(-1)!.data as { sections: Record<string, string> }
+  const prompt = sections["channel:desktop"]
+  expect(prompt).toContain("[act: happy, nod]")
+  expect(prompt).toContain("每次回复至少")
+  expect(prompt).toContain("drowsy（犯困）")
+  expect(prompt).toContain("wave（挥手打招呼）")
+  expect(prompt).not.toContain("think")
+  expect(t.entries(["toolResult"])[0]!.data).toMatchObject({ toolName: "desktop_act", isError: true })
+  expect(window.deliveries).toEqual([])
+})
+
 it.each([true, false])("动作随气泡依次发出，独立动作不占气泡或停顿，重连只看已发正文（增量 %s）", async (stream) => {
   const t = await boot({}, stream)
   const window = new DesktopWindow()
   window.receive(hello)
-  const raw = "[act: nod]\n\n[act: shy] 一\n\n[act: blush]\n\n[act: think] 二\n\n[act: nod]"
+  const raw = "[act: nod]\n\n[act: shy] 一\n\n[act: blush]\n\n[act: posture=DROWSY、think] 二\n\n[act: nod]"
   t.reply(raw)
   const at = Date.now()
   window.receive({ type: "say", text: "讲两句" })
@@ -215,7 +252,7 @@ it.each([true, false])("动作随气泡依次发出，独立动作不占气泡�
   expect(window.deliveries).toEqual(first)
   await vi.advanceTimersByTimeAsync(1)
   const rest = [
-    { type: "cue", cue: { posture: "think" } },
+    { type: "cue", cue: { posture: "drowsy" } },
     { type: "reply_end", text: "二", at: at + 112 },
     { type: "cue", cue: { gesture: "nod" } },
   ]
@@ -226,6 +263,27 @@ it.each([true, false])("动作随气泡依次发出，独立动作不占气泡�
   history.receive(hello)
   expect(history.visibleReplies).toEqual(["一", "二"])
   expect(history.deliveries).toEqual([])
+})
+
+it.each(["auto", "heartbeat"])("%s 唤起的气泡保持主动标记，同一轮随后消费的 Owner 发言恢复普通回复", async source => {
+  const t = await boot()
+  const window = new DesktopWindow()
+  t.reply(() => {
+    window.receive({ type: "say", text: "我在" })
+    return fauxAssistantMessage("早安\n\n醒了吗")
+  }, "好")
+  if (source === "auto") {
+    window.receive({ type: "glance", source, image: { data: "AA==", mimeType: "image/jpeg" }, app: "预览", title: "", at: Date.now() })
+  } else {
+    t.kernel.signal({ source: { kind: "internal", from: "heartbeat", room: ROOM }, priority: "low", content: [{ type: "text", text: "问候" }] })
+  }
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(t.of("run_start")).toHaveLength(1)
+  const expected = [["早安", true], ["醒了吗", true], ["好", undefined]]
+  expect(window.replies.map(m => [m.text, m.proactive])).toEqual(expected)
+  window.receive({ type: "history" })
+  const history = window.frames.find(m => m.type === "history")
+  expect(history?.items.filter(m => m.role === "her").map(m => [m.text, m.proactive])).toEqual(expected)
 })
 
 it("首条留言已弹出但工具结果尚未落盘时，重连窗口能连续看全这批留言", async () => {

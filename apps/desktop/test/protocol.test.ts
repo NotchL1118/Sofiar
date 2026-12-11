@@ -135,7 +135,7 @@ describe("desktop chat state", () => {
 
   it("accepts independent and bundled Cue dimensions, including clearing blush", () => {
     for (const cue of [
-      { emotion: "shy", blush: true, posture: "crossed_arms", gesture: "wave", gaze: "away", distance: "close" },
+      { emotion: "shy", blush: true, posture: "peek", gesture: "wave", gaze: "away", distance: "close" },
       { blush: false }, { gaze: "owner" }, { gaze: "chat" }, { gaze: "down" }, { distance: "far" }, { distance: "normal" },
       { emotion: "custom_expression" },
     ]) {

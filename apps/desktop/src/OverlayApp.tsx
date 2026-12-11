@@ -2,9 +2,11 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from
 import { ArrowUp, Expand, Eye, EyeOff, GripHorizontal, MessageCircle, Moon } from "lucide-react"
 import { AvatarView, type AvatarHandle } from "./AvatarView"
 import { useCommandHints } from "./commands"
+import { imageUrl } from "./images"
 import { useOverlayBubbleSeconds, useTheme } from "./preferences"
 import { createOverlayInteraction } from "./overlay-pointer"
 import { GlanceBlink } from "./GlanceBlink"
+import { ToolButton } from "./ToolButton"
 import { useAvatarSession } from "./useAvatarSession"
 import { glanceNow, glanceReady, useGlanceBlink, useGlanceState } from "./useGlance"
 import type { SofiaLauncherAPI } from "./useLauncher"
@@ -40,75 +42,70 @@ function Overlay({ session, api, presence }: {
       pointer.current = null
     }
   }, [api])
-  const [panel, setPanel] = useState<"menu" | "reply" | null>(null)
-  const quick = panel === "reply"
-  const menu = panel === "menu"
+  useEffect(() => api.onCursor(({ x, y }) => avatar.current?.pointAt(x, y)), [api])
+  const [quick, setQuick] = useState(false)
   const input = useRef<HTMLInputElement>(null)
   const [text, setText] = useState("")
   const hints = useCommandHints(text, setText)
-  const grip = useRef<HTMLButtonElement>(null)
-  const menuItem = useRef<HTMLButtonElement>(null)
   const report = (error: Error) => desktop.reportError(error.message)
   const restore = () => { void api.setPresenceMode("stage").catch(report) }
   function focusQuick() {
-    setPanel("reply")
+    setQuick(true)
     input.current?.focus()
   }
   useEffect(() => api.onQuickReply(focusQuick), [api])
   useEffect(() => {
     if (quick) input.current?.focus()
-    if (menu) menuItem.current?.focus()
-  }, [quick, menu])
+  }, [quick])
   const thinking = !presence.dnd && desktop.chat.runState === "thinking"
   const hasSpeech = !presence.dnd && (desktop.overlayBubbles.length > 0 || thinking)
   useLayoutEffect(() => {
     pointer.current?.refresh()
-  }, [desktop.overlayBubbles, hasSpeech, thinking, panel, !!hints.list])
+  }, [desktop.overlayBubbles, hasSpeech, thinking, quick, !!hints.list])
   const online = desktop.connection === "online"
   const glance = useGlanceState(api)
   const blink = useGlanceBlink(api)
-  return <main className="overlay-app" data-engaged={engaged || menu || quick} aria-label="Sofia 桌面驻留"
-    onContextMenu={event => {
-      if (!pointer.current?.canOpenMenu(event.target, event.clientX, event.clientY)) return
-      event.preventDefault()
-      setPanel("menu")
-    }}
+  return <main className="overlay-app" data-engaged={engaged || quick} aria-label="Sofia 桌面驻留"
     onKeyDown={event => {
       if (event.key === "Escape" && !event.defaultPrevented && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) {
-        setPanel(null)
-        if (menu) grip.current?.focus()
+        setQuick(false)
       }
     }}>
     <AvatarView mode="overlay" modelUrl={presence.modelUrl}
       view={{ visible: true, runState: desktop.chat.runState, speaking: desktop.speaking,
-        theme: resolvedTheme, stageSide: "left", framing: "full", snappedEdge: presence.snappedEdge }}
+        theme: resolvedTheme, stageSide: "left", framing: "full", snappedEdge: presence.snappedEdge,
+        followPointer: presence.followPointer }}
       initialCue={{ emotion: presence.emotion, blush: presence.blush, posture: presence.posture }}
-      lastCue={desktop.lastCue} onReady={onReady} onTouch={desktop.sendTouch} handleRef={avatar} />
+      lastCue={desktop.lastCue} onReady={onReady} onTouch={desktop.sendTouch} onPoseIdle={session.onPoseIdle} handleRef={avatar} />
     {blink > 0 && <GlanceBlink key={blink} />}
     <div className={`overlay-speech${hasSpeech ? " overlay-ui" : ""}`} role="log" aria-label="桌宠对话"
-      data-timed={bubbleSeconds > 0 || undefined} style={{ "--bubble-stay": `${bubbleSeconds}s` } as CSSProperties}>
-      {!presence.dnd && desktop.overlayBubbles.map(bubble =>
-        <button key={bubble.id} ref={scrollNewBubbleIntoView} type="button" className="overlay-bubble" data-role={bubble.role}
-          title="点击回复，双击打开聊天窗口" onClick={focusQuick} onDoubleClick={restore}
-          onAnimationEnd={bubbleSeconds > 0 ? () => desktop.dismissBubble(bubble.id) : undefined}>
-          <span className="sr-only">{bubble.role === "me" ? "我：" : "Sofia："}</span><span>{bubble.text}</span>
-        </button>)}
+      style={{ "--bubble-stay": `${bubbleSeconds}s` } as CSSProperties}>
+      {!presence.dnd && desktop.overlayBubbles.map(bubble => {
+        const timed = !bubble.proactive && bubbleSeconds > 0
+        return <div key={bubble.id} ref={scrollNewBubbleIntoView} className="overlay-bubble" data-role={bubble.role}
+          data-timed={timed || undefined} onAnimationEnd={timed ? () => desktop.dismissBubble(bubble.id) : undefined}>
+          <button type="button" className="overlay-bubble-reply" title="点击回复，双击打开聊天窗口" onClick={focusQuick} onDoubleClick={restore}>
+            <span className="sr-only">{bubble.role === "me" ? "我：" : "Sofia："}</span>
+            {bubble.images?.length ? <span className="overlay-bubble-images">
+              {bubble.images.map((img, i) => <img key={i} src={imageUrl(img)} alt={`聊天图片 ${i + 1}`}
+                onLoad={event => scrollNewBubbleIntoView(event.currentTarget.closest(".overlay-bubble"))} />)}
+            </span> : null}
+            {bubble.text && <span>{bubble.text}</span>}
+          </button>
+          {bubble.proactive && <button type="button" className="overlay-bubble-close" aria-label="关闭主动留言" onClick={event => {
+            event.stopPropagation()
+            desktop.dismissBubble(bubble.id)
+          }}>×</button>}
+        </div>
+      })}
       {thinking && <div ref={scrollNewBubbleIntoView} className="overlay-thinking thinking-bubble" role="status" aria-label="Sofia 正在思考"><i /><i /><i /></div>}
     </div>
-    {menu && <div className="overlay-menu overlay-ui" role="group" aria-label="驻留选项"
-      onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setPanel(null) }}>
-      <button type="button" ref={menuItem} aria-pressed={presence.dnd} onClick={() => {
-        setPanel(null)
-        void api.updateAvatarState({ dnd: !presence.dnd }).catch(report)
-      }}><Moon size={15} />专注勿扰{presence.dnd && <span>✓</span>}</button>
-      <button type="button" onClick={() => { void api.setPresenceMode("hidden").catch(report) }}><EyeOff size={15} />隐藏形象</button>
-    </div>}
     {quick && <form className="overlay-quick overlay-ui" aria-label="快速回复" onSubmit={event => {
       event.preventDefault()
       const message = text.trim()
       if (message && desktop.say(message, [])) {
         setText("")
-        setPanel(null)
+        setQuick(false)
       }
     }}>
       {hints.list}
@@ -121,15 +118,20 @@ function Overlay({ session, api, presence }: {
     </form>}
     {desktop.chat.error && <p className="overlay-error overlay-ui" role="alert">{desktop.chat.error}</p>}
     <div className="overlay-capsule overlay-ui" role="group" aria-label="驻留控制">
-      <button type="button" ref={grip} className="icon-button overlay-grip" title="拖动形象，右键打开驻留选项" aria-label="拖动形象"
+      <ToolButton className="icon-button overlay-grip" tip="拖动形象" aria-label="拖动形象"
         onPointerDown={event => pointer.current?.drag(event, "start")} onPointerMove={event => pointer.current?.drag(event, "move")}
         onPointerUp={event => pointer.current?.drag(event, "end")} onPointerCancel={event => pointer.current?.drag(event, "end")}
-        onLostPointerCapture={event => pointer.current?.drag(event, "end")}><GripHorizontal /></button>
-      <button type="button" className="icon-button" title="快速回复" aria-label="快速回复" aria-expanded={quick}
-        onClick={() => { if (quick) setPanel(null); else focusQuick() }}><MessageCircle /></button>
-      {glance?.settings.enabled && <button type="button" className="icon-button" title={glanceReady(glance) ? "让 Sofia 看一眼屏幕" : "屏幕监控未就绪"}
-        aria-label="让 Sofia 看一眼屏幕" disabled={!glanceReady(glance)} onClick={() => glanceNow(api, desktop.reportError)}><Eye /></button>}
-      <button type="button" className="icon-button" title="打开聊天窗口" aria-label="打开聊天窗口" onClick={restore}><Expand /></button>
+        onLostPointerCapture={event => pointer.current?.drag(event, "end")}><GripHorizontal /></ToolButton>
+      <ToolButton className="icon-button" tip="快速回复" aria-label="快速回复" aria-expanded={quick}
+        onClick={() => { if (quick) setQuick(false); else focusQuick() }}><MessageCircle /></ToolButton>
+      {glance?.settings.enabled && <ToolButton className="icon-button" tip={glanceReady(glance) ? "让 Sofia 看一眼屏幕" : "屏幕监控未就绪"}
+        aria-label="让 Sofia 看一眼屏幕" disabled={!glanceReady(glance)} onClick={() => glanceNow(api, desktop.reportError)}><Eye /></ToolButton>}
+      <ToolButton className="icon-button" tip="打开聊天窗口" aria-label="打开聊天窗口" onClick={restore}><Expand /></ToolButton>
+      <span className="overlay-capsule-divider" aria-hidden="true" />
+      <ToolButton className="icon-button" tip={presence.dnd ? "关闭专注勿扰" : "专注勿扰"} aria-label="专注勿扰"
+        aria-pressed={presence.dnd} onClick={() => { void api.updateAvatarState({ dnd: !presence.dnd }).catch(report) }}><Moon /></ToolButton>
+      <ToolButton className="icon-button" tip="隐藏形象" aria-label="隐藏形象"
+        onClick={() => { void api.setPresenceMode("hidden").catch(report) }}><EyeOff /></ToolButton>
     </div>
   </main>
 }

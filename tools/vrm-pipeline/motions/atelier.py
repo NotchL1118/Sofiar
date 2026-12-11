@@ -1,4 +1,4 @@
-"""Seven interactive gestures authored against Sofia’s standing pose and costume rig."""
+"""Five interactive gestures authored against Sofia’s standing pose and costume rig."""
 
 import json
 import struct
@@ -23,7 +23,6 @@ from rig import (
     product,
     project,
     rotate,
-    rotation,
     solve_arm,
     sub,
     unit,
@@ -35,8 +34,6 @@ DURATIONS = {
     "shake_head": 1.8,
     "tilt_head": 2.2,
     "headpat_enjoy": 2.2,
-    "shy_fidget": 2.6,
-    "cheer": 2.2,
 }
 SIDES = (("left", 1), ("right", -1))
 TAU = 2 * pi
@@ -137,28 +134,6 @@ def upper_body(name, t):
         )
         for side, sign in SIDES:
             rotation[side + "Shoulder"] = euler(0, -sign * 3.2 * nestle, -sign * 3.4 * nestle)
-    elif name == "shy_fidget":
-        effort = held(t, 0.36, 0.70)
-        sway = sin(TAU * (t - 0.14) * 1.12) * effort
-        rotation.update(
-            spine=euler(2.8 * effort, 0.8 * sway, 1.8 * sway),
-            chest=euler(2.1 * effort, 0.9 * sway, 1.3 * sway),
-            neck=euler(5.6 * effort, -2.4 * effort, 1.6 * sway),
-            head=euler(5.2 * effort, -2.3 * effort, 1.55 * sway),
-        )
-    elif name == "cheer":
-        effort = held(t, 0.31, 0.73)
-        dip = keys(t, [(0, 0), (0.135, 1), (0.335, 0), (0.480, 0.58), (0.640, 0.07), (0.77, 0.33), (1, 0)])
-        lift = keys(
-            t, [(0, 0), (0.13, -0.48), (0.333, 1), (0.488, -0.18), (0.650, 0.61), (0.797, 0.11), (1, 0)]
-        )
-        rotation.update(
-            spine=euler(3.2 * dip - 2 * lift),
-            chest=euler(2.3 * dip - 2.1 * lift, 0, 0.9 * lift),
-            neck=euler(2.3 * dip - 2.1 * lift, 0, -0.65 * lift),
-            head=euler(1.9 * dip - 2.4 * lift),
-        )
-        height = (0.0022 * lift, -0.015 * dip, -0.0038 * dip)
     return rotation, height, effort
 
 
@@ -189,50 +164,25 @@ class Performance:
         self.parents, self.rest, self.idle = parents, rest, idle
         self.idle_points, self.idle_rotations = pose_fk(parents, rest, idle)
 
-    def arm(self, name, t, pose, side, sign, effort):
+    def peek_arm(self, t, pose, side, sign, effort):
         rest = self.rest
         upper, lower, hand = (side + b for b in ("UpperArm", "LowerArm", "Hand"))
         length = norm(sub(rest[lower], rest[upper])) + norm(sub(rest[hand], rest[lower]))
         breath, sway = sin(TAU * t), cos(TAU * t + 0.48)
-        if name == "peek":
-            shoulder = euler(0, sign * (5.7 + 0.5 * breath), -sign * (2.8 + 0.45 * sway))
-            dest = (
-                sign * 0.051 - rest[upper][0],
-                (-0.62 + 0.013 * sign + 0.008 * breath) * length,
-                (-0.415 + 0.025 * sign + 0.008 * sway) * length,
-            )
-            pole = (sign * 1.30, -0.70, -0.85)
-            direction, palm = (-sign * 0.65, -0.72, 0.10), (0, -0.12, 1)
-            flex = (0.29, 0.39, 0.45, 0.47)
-        elif name == "shy_fidget":
-            tick = sin(TAU * (t - 0.29) * 2.15) * effort
-            shoulder = euler(0, -sign * 4.7 * effort, sign * 2.0 * effort)
-            dest = (
-                sign * (0.100 + 0.004 * tick) - rest[upper][0],
-                (-0.393 + 0.006 * sign + 0.006 * tick) * length,
-                (0.45 + 0.009 * sign) * length,
-            )
-            pole = (sign * 1.13, -0.70, 1.04)
-            direction, palm = (-sign * 0.86, 0.41 + 0.08 * sign * tick, 0.06), (-sign * 0.53, 0.15, -0.81)
-            flex = (0.04 + 0.15 * (1 + sign * tick) / 2, 0.37 + 0.12 * (1 - sign * tick) / 2, 0.54, 0.68)
-        else:
-            pump = keys(
-                t, [(0, 0), (0.15, -0.43), (0.335, 1), (0.488, -0.28), (0.65, 0.66), (0.80, -0.07), (1, 0)]
-            )
-            shoulder = euler(-1.6 * effort, -sign * 4.2 * effort, sign * (3.2 + 3.2 * pump) * effort)
-            dest = (
-                sign * (0.135 + 0.004 * pump) - rest[upper][0],
-                (-0.275 + 0.095 * pump + 0.009 * sign) * length,
-                (0.461 + 0.018 * pump + 0.016 * sign) * length,
-            )
-            pole = (sign * 1.60, -0.68, 0.67)
-            direction, palm = (-sign * 0.12, 0.91, -0.13), (-sign * 0.55, -0.17, -0.82)
-            flex = (0.92, 0.98, 1.02, 1.04)
+        shoulder = euler(0, sign * (11.5 + 0.5 * breath), -sign * (3.2 + 0.45 * sway))
+        dest = (
+            sign * 0.051 - rest[upper][0],
+            (-0.70 + 0.013 * sign + 0.008 * breath) * length,
+            (-0.285 + 0.025 * sign + 0.008 * sway) * length,
+        )
+        pole = (sign * 1.45, -0.55, -0.42)
+        direction, palm = (-sign * 0.65, -0.72, 0.10), (0, -0.12, 1)
+        flex = (0.29, 0.39, 0.45, 0.47)
         pose[side + "Shoulder"] = shoulder
         home_wrist = sub(self.idle_points[hand], self.idle_points[upper])
         home_elbow = sub(self.idle_points[lower], self.idle_points[upper])
         home_pole = unit(project(home_elbow, unit(home_wrist)))
-        arc = sin(pi * effort) * length * (0.16 if name == "shy_fidget" else 0.12)
+        arc = sin(pi * effort) * length * 0.12
         wrist = add(lerp(home_wrist, dest, effort), (sign * arc, 0, 0.60 * arc))
         elbow = lerp(home_pole, pole, effort)
         hand_q = blend_quaternions(
@@ -244,14 +194,6 @@ class Performance:
         bridge = smooth(effort / 0.24)
         for bone in (upper, lower, hand):
             pose[bone] = blend_quaternions(self.idle[bone], pose[bone], bridge)
-        if name in ("cheer", "shy_fidget") and side == "left":
-            # Retain the hanging sleeve's outward facing as the left elbow
-            # starts to bend. Compensate downstream to preserve the hand path.
-            opening = sin(pi * sqrt(effort)) ** 2
-            axis = unit(sub(rest[lower], rest[upper]))
-            twist = rotation(axis, -65 * pi / 180 * opening)
-            pose[upper] = product(pose[upper], twist)
-            pose[lower] = product(inverse(twist), pose[lower])
         for digit, curl in zip(("Index", "Middle", "Ring", "Little"), flex):
             for joint, bend in [("Proximal", 49), ("Intermediate", 55), ("Distal", 30)]:
                 bone = side + digit + joint
@@ -263,7 +205,7 @@ class Performance:
 
     def bake(self, name, count):
         frames, translations = [], []
-        rooted = name in ("cheer", "peek")
+        rooted = name == "peek"
         for i in range(count + 1):
             t = i / count
             changes, shift, effort = upper_body(name, t)
@@ -271,8 +213,8 @@ class Performance:
             if rooted:
                 translations.append(add(self.rest["hips"], shift))
             for side, sign in SIDES:
-                if name in ("peek", "cheer", "shy_fidget"):
-                    self.arm(name, t, pose, side, sign, effort)
+                if name == "peek":
+                    self.peek_arm(t, pose, side, sign, effort)
                 elif name == "headpat_enjoy":
                     # Let the clavicles settle under the touch. Counter the
                     # rotation at the upper arms so hanging sleeves keep their
@@ -306,8 +248,6 @@ class Performance:
                 check(abs(dot(quats[0], self.idle.get(bone, IDENTITY))) > 1 - 1e-8, bone + " idle pose")
         if translations:
             check(norm(sub(translations[0], translations[-1])) < 1e-8, "hips seam")
-            if name == "cheer":
-                check(norm(sub(translations[0], self.rest["hips"])) < 1e-8, "hips rest translation")
         fk = [pose_fk(self.parents, self.rest, pose) for pose in frames]
         world = [p for p, _ in fk]
         forward = [rotate(q["head"], FORWARD) for _, q in fk]
@@ -337,14 +277,6 @@ class Performance:
                 max(roll) > 17 and middle(yaw, 0.435) - middle(yaw, 0.615) > 6,
                 "lateral lean with a reversing rub",
             )
-        elif name == "shy_fidget":
-            mid = middle(world, 0.52)
-            hand_gap = norm(sub(mid["leftIndexDistal"], mid["rightIndexDistal"]))
-            check(
-                hand_gap < 0.085 and min(mid[s + "Hand"][2] for s, _ in SIDES) > 0.14,
-                "hands meet in front of bodice",
-            )
-            check(max(pitch) > 11 and max(roll) - min(roll) > 3, "bashful dip and sway")
         elif name == "peek":
             check(
                 all(p[s + "Hand"][2] < p["hips"][2] - 0.095 for p in world for s, _ in SIDES),
@@ -353,20 +285,6 @@ class Performance:
             check(
                 min(p["head"][2] - self.idle_points["head"][2] for p in world) > 0.045,
                 "observant forward lean",
-            )
-        elif name == "cheer":
-            mid = middle(world, 0.335)
-            check(
-                all(
-                    mid["chest"][1] < mid[s + "Hand"][1] < mid["neck"][1]
-                    and mid[s + "Hand"][1] - self.idle_points[s + "Hand"][1] > 0.20
-                    for s, _ in SIDES
-                ),
-                "two chest-height fists",
-            )
-            check(
-                max(p[1] for p in translations) - min(p[1] for p in translations) > 0.012,
-                "spring through the knees",
             )
         if translations:
             for p, hips in zip(world, translations):

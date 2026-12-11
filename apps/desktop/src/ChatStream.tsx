@@ -56,6 +56,11 @@ class ScrollViewport extends Component<ScrollProps, Record<string, never>, Posit
 const clock = new Intl.DateTimeFormat("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false })
 const day = new Intl.DateTimeFormat("zh-CN", { year: "numeric", month: "long", day: "numeric" })
 
+export function MessageTime({ at, showDate = false }: { at: number; showDate?: boolean }) {
+  const date = showDate && day.format(at) !== day.format(Date.now()) ? `${day.format(at)} ` : ""
+  return <time className="message-time" dateTime={new Date(at).toISOString()}>{date}{clock.format(at)}</time>
+}
+
 function timeDivider(at: number, previous: ChatItem | undefined, today: string) {
   const date = day.format(at)
   if (!previous || date !== day.format(previous.at)) {
@@ -73,7 +78,7 @@ const Bubble = memo(function Bubble({ item, preview }: { item: ChatItem; preview
       )}</div> : null}
       {item.text && (item.role === "her" ? <Markdown text={item.text} /> : <p className="owner-text">{item.text}</p>)}
     </div>
-    <time className="message-time" dateTime={new Date(item.at).toISOString()}>{clock.format(item.at)}</time>
+    <MessageTime at={item.at} />
   </article>
 })
 

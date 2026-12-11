@@ -40,18 +40,37 @@ export function isOneOf<T extends string>(values: readonly T[], value: unknown):
   return values.some((member) => member === value)
 }
 
-function applyToken(cue: AvatarCue, token: string, capabilities?: AvatarCapabilities): void {
-  if (token === "blush" || token === "blush=true") cue.blush = true
-  else if (token === "no_blush" || token === "blush=false") cue.blush = false
-  else if (token.startsWith("gaze=")) {
+/** 返回这个 token 是否被识别。 */
+function applyToken(cue: AvatarCue, token: string, capabilities?: AvatarCapabilities): boolean {
+  if (token === "blush" || token === "blush=true") {
+    cue.blush = true
+    return true
+  }
+  if (token === "no_blush" || token === "blush=false") {
+    cue.blush = false
+    return true
+  }
+  if (token.startsWith("gaze=")) {
     const gaze = token.slice("gaze=".length)
-    if (isOneOf(AVATAR_GAZES, gaze)) cue.gaze = gaze
-  } else if (token.startsWith("distance=")) {
+    if (!isOneOf(AVATAR_GAZES, gaze)) return false
+    cue.gaze = gaze
+    return true
+  }
+  if (token.startsWith("distance=")) {
     const distance = token.slice("distance=".length)
-    if (isOneOf(AVATAR_DISTANCES, distance)) cue.distance = distance
-  } else if (capabilities?.emotions.includes(token)) cue.emotion = token
-  else if (capabilities?.postures.includes(token)) cue.posture = token
-  else if (capabilities?.gestures.includes(token)) cue.gesture = token
+    if (!isOneOf(AVATAR_DISTANCES, distance)) return false
+    cue.distance = distance
+    return true
+  }
+  for (const kind of ["emotion", "posture", "gesture"] as const) {
+    const name = token.startsWith(`${kind}=`) ? token.slice(kind.length + 1) : token
+    const match = capabilities?.[`${kind}s`].find(option => option.toLowerCase() === name)
+    if (match) {
+      cue[kind] = match
+      return true
+    }
+  }
+  return false
 }
 
 const leadingCue = /^\s*\[act:([^\[\]]*)\]\s*/i
@@ -68,10 +87,14 @@ export function stripLeadingCues(text: string, onTokens?: (tokens: string) => vo
   return text
 }
 
-export function parseLeadingCue(paragraph: string, capabilities?: AvatarCapabilities): { text: string; cue?: AvatarCue } {
+export function parseLeadingCue(
+  paragraph: string, capabilities?: AvatarCapabilities, onUnknown?: (token: string) => void,
+): { text: string; cue?: AvatarCue } {
   const cue: AvatarCue = {}
   const text = stripLeadingCues(paragraph, (tokens) => {
-    for (const token of tokens.split(",")) applyToken(cue, token.trim(), capabilities)
+    for (const token of tokens.toLowerCase().split(/[,，、\s]+/)) {
+      if (token && !applyToken(cue, token, capabilities)) onUnknown?.(token)
+    }
   }).trim()
   return Object.keys(cue).length ? { text, cue } : { text }
 }
